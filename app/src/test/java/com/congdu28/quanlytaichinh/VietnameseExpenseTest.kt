@@ -40,4 +40,8 @@ class VietnameseExpenseTest {
     @Test fun appliesExpenseDateWhenYesterdayIsStated() {
         assertEquals(today.minusDays(1).toEpochDay(), suggestExpenses("Hôm qua cà phê 45k", wallets, today).items.single().day)
     }
+
+    @Test fun keepsPaymentAmountAfterTheWordBangInAnItemDescription() {
+        assertEquals(20_000L, suggestExpenses("Đồ chơi bằng gỗ 20k", wallets, today).items.single().amount)
+    }
 }

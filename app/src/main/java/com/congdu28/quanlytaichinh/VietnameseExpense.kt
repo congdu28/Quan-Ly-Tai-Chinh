@@ -22,12 +22,20 @@ private val digitWords = mapOf("không" to 0, "một" to 1, "mốt" to 1, "hai" 
 
 internal fun suggestExpenses(input: String, wallets: List<Wallet>, today: LocalDate): ExpenseSuggestions {
     val parts = separator.split(Normalizer.normalize(input.trim(), Normalizer.Form.NFC)).filter { it.isNotBlank() }
-    val walletNames = parts.mapNotNull { walletMarker.find(it.trim())?.groupValues?.get(1)?.trim()?.trimEnd('.') }
+    val clauses = parts.map { part ->
+        val text = part.trim().trimEnd('.', '!', '?')
+        val marker = walletMarker.find(text)?.takeIf { match ->
+            val suffix = match.groupValues[1].trim()
+            wallets.any { foldVietnamese(it.name) == foldVietnamese(suffix) } || findAmounts(suffix).isEmpty()
+        }
+        val name = marker?.groupValues?.get(1)?.trim()
+        (marker?.let { text.removeRange(it.range).trim() } ?: text) to name
+    }
+    val walletNames = clauses.mapNotNull { it.second }
         .map(::foldVietnamese).distinct()
     val walletId = walletNames.singleOrNull()?.let { name -> wallets.singleOrNull { foldVietnamese(it.name) == name }?.id }
         ?: wallets.singleOrNull()?.id
-    val items = parts.flatMap { part ->
-        val text = part.replace(walletMarker, "").trim().trimEnd('.', '!', '?')
+    val items = clauses.flatMap { (text, _) ->
         if (text.isBlank()) return@flatMap emptyList()
         val candidates = findAmounts(text).sortedBy { it.range.first }
         if (candidates.size > 1) {

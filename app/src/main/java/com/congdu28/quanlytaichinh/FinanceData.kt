@@ -99,6 +99,14 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         preferences.getLong("reserve", 0)
     ))
     val lockEnabled = MutableStateFlow(preferences.getBoolean("biometric", false))
+    internal val vietQrImport = MutableStateFlow<VietQrImport>(VietQrImport.Idle)
+
+    internal fun scanVietQrPhoto(photo: android.net.Uri) {
+        vietQrImport.value = VietQrImport.Reading
+        viewModelScope.launch {
+            vietQrImport.value = scanVietQr(getApplication(), photo)
+        }
+    }
 
     fun addWallet(name: String, opening: Long, complete: (Boolean) -> Unit) =
         write(complete) { dao.insert(Wallet(name = name, opening = opening)) }

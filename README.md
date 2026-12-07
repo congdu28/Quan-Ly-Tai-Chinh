@@ -12,7 +12,7 @@ Tải APK từ [GitHub Releases](https://github.com/congdu28/Quan-Ly-Tai-Chinh/r
 
 v1.1 thêm **Nói hoặc gõ khoản chi**. Ví dụ, câu “Cơm 55k, gửi xe 10k, đều tiền mặt” tạo hai bản nháp có thể chỉnh trước khi lưu. Phần phân tích nội dung chạy trên máy. Khả năng nhận dạng mic tiếng Việt và nhu cầu kết nối internet phụ thuộc dịch vụ giọng nói của thiết bị.
 
-v1.2 bổ sung nhập giao dịch từ ảnh VietQR.
+v1.2 thêm **Quét VietQR từ ảnh** trong Tổng quan và Lịch sử. Chọn ảnh chứa mã chuyển khoản NAPAS để điền khoản chi. App đọc ảnh trên máy, hiển thị người nhận đã che bớt số tài khoản và cho kiểm tra số tiền trước khi lưu. Nếu mã thiếu số tiền, nhập số tiền thực tế đã thanh toán.
 
 ## Quy trình phát triển và kiểm thử
 

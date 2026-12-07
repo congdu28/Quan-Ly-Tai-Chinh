@@ -49,7 +49,8 @@ fun FinanceTheme(content: @Composable () -> Unit) {
 private enum class Page { HOME, HISTORY, WALLETS, SETTINGS }
 
 @Composable
-fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit, toggleLock: () -> Unit) {
+fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit,
+               toggleLock: () -> Unit, pickVietQr: () -> Unit) {
     if (locked) {
         Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -65,6 +66,7 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
     val ledger by model.ledger.collectAsStateWithLifecycle()
     val plan by model.plan.collectAsStateWithLifecycle()
     val lockEnabled by model.lockEnabled.collectAsStateWithLifecycle()
+    val qrImport by model.vietQrImport.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -107,7 +109,9 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                     item { Heading("Tổng quan", "Tháng ${LocalDate.now().monthValue} · ${LocalDate.now().year}") }
                     item { Overview(ledger, plan) { dialog = "plan" } }
                     item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
-                    if (ledger.wallets.isNotEmpty()) item { QuickExpenseAction { dialog = "quickExpense" } }
+                    if (ledger.wallets.isNotEmpty()) item {
+                        QuickExpenseActions({ dialog = "quickExpense" }, pickVietQr, qrImport is VietQrImport.Reading)
+                    }
                     item { MonthlyTotals(ledger) }
                     item { SectionTitle("Giao dịch gần đây", if (ledger.entries.isEmpty()) null else "Xem tất cả") { page = Page.HISTORY } }
                     if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Ghi một khoản thu hoặc chi để bắt đầu theo dõi.") }
@@ -116,7 +120,9 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                 Page.HISTORY -> {
                     item { Heading("Lịch sử", "${ledger.entries.size} giao dịch") }
                     item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
-                    if (ledger.wallets.isNotEmpty()) item { QuickExpenseAction { dialog = "quickExpense" } }
+                    if (ledger.wallets.isNotEmpty()) item {
+                        QuickExpenseActions({ dialog = "quickExpense" }, pickVietQr, qrImport is VietQrImport.Reading)
+                    }
                     if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Các khoản đã ghi sẽ xuất hiện ở đây.") }
                     items(ledger.entries, key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
                 }
@@ -194,11 +200,34 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                 }, dismissButton = { TextButton(onClick = { dialog = "entry" }) { Text("Quay lại") } })
         }
     }
+    val dismissQr = { model.vietQrImport.value = VietQrImport.Idle }
+    if (dialog == null) when (val result = qrImport) {
+        is VietQrImport.Issue -> AlertDialog(onDismissRequest = dismissQr, title = { Text("Chưa nhập được VietQR") },
+            text = { Text(result.message) }, dismissButton = { TextButton(onClick = dismissQr) { Text("Đóng") } },
+            confirmButton = { Button(onClick = { dismissQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
+        is VietQrImport.Ready -> if (ledger.wallets.isNotEmpty()) {
+            EntryDialog(ledger.wallets, null, dismissQr, qr = result.qr, save = { entry, release ->
+                model.save(entry) { ok ->
+                    release()
+                    if (ok) dismissQr()
+                    notify(ok, "Đã lưu khoản chi từ VietQR")
+                }
+            }, delete = {})
+        }
+        VietQrImport.Idle, VietQrImport.Reading -> Unit
+    }
 }
 
 @Composable
-private fun QuickExpenseAction(action: () -> Unit) {
-    OutlinedButton(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Nói hoặc gõ khoản chi") }
+private fun QuickExpenseActions(speak: () -> Unit, pickVietQr: () -> Unit, reading: Boolean) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        OutlinedButton(onClick = speak, enabled = !reading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text("Nói hoặc gõ khoản chi")
+        }
+        OutlinedButton(onClick = pickVietQr, enabled = !reading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+            Text(if (reading) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh")
+        }
+    }
 }
 
 @Composable

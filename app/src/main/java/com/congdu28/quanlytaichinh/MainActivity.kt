@@ -1,11 +1,14 @@
 package com.congdu28.quanlytaichinh
 
+import android.content.ActivityNotFoundException
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
@@ -24,6 +27,9 @@ class MainActivity : FragmentActivity() {
     private var locked by mutableStateOf(false)
     private var authMessage by mutableStateOf<String?>(null)
     private var afterAuthentication: (() -> Unit)? = null
+    private val qrPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { photo ->
+        photo?.let(model::scanVietQrPhoto)
+    }
     private val methods: Int
         get() = if (Build.VERSION.SDK_INT >= 30) BIOMETRIC_STRONG or DEVICE_CREDENTIAL
         else BIOMETRIC_WEAK or DEVICE_CREDENTIAL
@@ -53,7 +59,7 @@ class MainActivity : FragmentActivity() {
         })
         setContent {
             FinanceTheme {
-                FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock)
+                FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr)
             }
         }
     }
@@ -64,6 +70,14 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun toggleLock() = authenticate { model.updateLock(!model.lockEnabled.value) }
+
+    private fun pickVietQr() {
+        try {
+            qrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: ActivityNotFoundException) {
+            model.vietQrImport.value = VietQrImport.Issue("Thiết bị chưa có ứng dụng chọn ảnh.")
+        }
+    }
 
     private fun authenticate(onSuccess: () -> Unit) {
         authMessage = null

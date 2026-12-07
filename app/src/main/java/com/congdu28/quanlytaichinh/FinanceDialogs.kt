@@ -64,14 +64,14 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
 }
 
 @Composable
-fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
-                save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
+internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
+                         qr: VietQr? = null, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
     var type by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: EntryType.EXPENSE) }
-    var amountText by rememberSaveable(entry?.id) { mutableStateOf(entry?.amount?.toString().orEmpty()) }
+    var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount)?.toString().orEmpty()) }
     var walletId by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.walletId ?: wallets.first().id) }
     var targetId by rememberSaveable(entry?.id) { mutableStateOf(entry?.targetId) }
-    var category by rememberSaveable(entry?.id) { mutableStateOf(entry?.category ?: EntryType.EXPENSE.categories.first()) }
-    var note by rememberSaveable(entry?.id) { mutableStateOf(entry?.note.orEmpty()) }
+    var category by rememberSaveable(entry?.id) { mutableStateOf(entry?.category ?: qr?.let { suggestCategory(it.note) } ?: EntryType.EXPENSE.categories.first()) }
+    var note by rememberSaveable(entry?.id) { mutableStateOf(entry?.note ?: qr?.note.orEmpty()) }
     var day by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.day ?: LocalDate.now().toEpochDay()) }
     var busy by remember { mutableStateOf(false) }
     val targets = wallets.filter { it.id != walletId }
@@ -80,12 +80,18 @@ fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
     val transfer = type == EntryType.TRANSFER
     val valid = amount != null && amount in 1..MAX_AMOUNT && (!transfer || activeTarget != null)
     AlertDialog(onDismissRequest = { if (!busy) dismiss() },
-        title = { Text(if (entry == null) "Ghi giao dịch" else "Sửa giao dịch") },
+        title = { Text(when { qr != null -> "Kiểm tra khoản chi từ VietQR"; entry == null -> "Ghi giao dịch"; else -> "Sửa giao dịch" }) },
         text = {
             DialogFields {
-                Choice("Loại giao dịch", type, EntryType.entries, { it.label }) {
-                    type = it
-                    category = it.categories.firstOrNull().orEmpty()
+                if (qr != null) {
+                    Text("Người nhận ${qr.maskedRecipient} · Mã ngân hàng ${qr.bankCode}")
+                    Text("Hãy xác nhận số tiền thực tế sau khi thanh toán.")
+                    if (qr.amount == null) Text("Mã này để trống số tiền. Hãy nhập số tiền đã thanh toán.")
+                } else {
+                    Choice("Loại giao dịch", type, EntryType.entries, { it.label }) {
+                        type = it
+                        category = it.categories.firstOrNull().orEmpty()
+                    }
                 }
                 AmountField(amountText, { amountText = it }, "Số tiền", Modifier.testTag("entry-amount"))
                 Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, Wallet::name) { walletId = it.id }
