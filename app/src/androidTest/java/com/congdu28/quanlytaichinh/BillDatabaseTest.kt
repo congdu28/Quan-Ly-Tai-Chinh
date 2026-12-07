@@ -70,6 +70,35 @@ class BillDatabaseTest {
         } finally { db.close() }
     }
 
+    @Test fun upgradingAndRestoringKeepsFinancialDataConsistent() = runBlocking {
+        val name = "migration-finance-restore-test"
+        val context = instrumentation.targetContext
+        context.deleteDatabase(name)
+        migration.createDatabase(name, 2).use { old ->
+            old.execSQL("INSERT INTO Wallet (id, name, opening) VALUES (1, 'Tiền mặt', 500000)")
+            old.execSQL("INSERT INTO Entry (id, type, amount, walletId, category, note, day) VALUES (1, 'EXPENSE', 55000, 1, 'Hóa đơn', 'Điện', 20000)")
+            old.execSQL("INSERT INTO Bill (id, title, amount, dueDay, repeat, monthAnchor, paidEntryId, nextCreated) VALUES (1, 'Điện', 55000, 20000, 'ONCE', 1, 1, 0)")
+        }
+        migration.runMigrationsAndValidate(name, 3, true, FinanceDatabase.MIGRATION_2_3).close()
+        val db = Room.databaseBuilder(context, FinanceDatabase::class.java, name).build()
+        try {
+            val oldPlan = BalancePlan(20002, 100_000)
+            val original = db.readFinance(oldPlan)
+            assertEquals(445_000L, original.ledger.total)
+            assertEquals(1L, original.bills.single().paidEntryId)
+            val backup = original.copy(budgets = listOf(CategoryBudget("Hóa đơn", 200_000)))
+            val badBackup = backup.copy(bills = listOf(backup.bills.single().copy(paidEntryId = 2)))
+            try {
+                db.replaceFinance(badBackup)
+                fail("Expected the invalid bill link to roll back the restore")
+            } catch (_: SQLiteConstraintException) {
+                assertEquals(original, db.readFinance(oldPlan))
+            }
+            repeat(2) { db.replaceFinance(backup) }
+            assertEquals(backup, db.readFinance())
+        } finally { db.close() }
+    }
+
     @Test fun invalidWalletCannotRecordPaymentOrCreateFutureBill() = runBlocking {
         val db = Room.inMemoryDatabaseBuilder(instrumentation.targetContext, FinanceDatabase::class.java).build()
         try {

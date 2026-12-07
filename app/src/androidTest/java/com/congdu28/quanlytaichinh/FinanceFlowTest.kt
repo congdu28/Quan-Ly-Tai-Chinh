@@ -32,8 +32,10 @@ class FinanceFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("available-balance") and hasText("445.000 ₫")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("available-balance").assertIsDisplayed()
         rule.onNodeWithText("Lịch sử").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−55.000 ₫"))
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
 
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
         rule.onNodeWithText("Ghi giao dịch").performClick()
         rule.onNodeWithTag("entry-amount").performTextInput("10000")
         rule.onNodeWithText("Nói hoặc gõ khoản chi").performScrollTo().performClick()
@@ -54,7 +56,9 @@ class FinanceFlowTest {
         capture("filter")
         rule.onNodeWithText("Áp dụng").performClick()
         rule.onNodeWithText("0/3 giao dịch").assertIsDisplayed()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Không có giao dịch phù hợp"))
         rule.onNodeWithText("Không có giao dịch phù hợp").assertIsDisplayed()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Bỏ lọc"))
         rule.onNodeWithText("Bỏ lọc").performClick()
 
         rule.activityRule.scenario.recreate()
@@ -84,6 +88,7 @@ class FinanceFlowTest {
         rule.onNodeWithText("Lập kế hoạch").performClick()
         rule.onNodeWithTag("plan-reserve").performTextInput("600000")
         rule.onNodeWithText("Lưu kế hoạch").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("balance-title") and hasText("Thiếu")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("balance-title").assertTextEquals("Thiếu")
         rule.onNodeWithTag("available-balance").assertTextEquals("210.000 ₫").assertIsDisplayed()
         capture("shortfall")

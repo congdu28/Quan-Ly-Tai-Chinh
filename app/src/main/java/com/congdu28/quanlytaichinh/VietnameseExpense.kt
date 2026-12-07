@@ -5,12 +5,15 @@ import java.text.Normalizer
 import java.time.LocalDate
 import java.util.Locale
 
-internal data class ExpenseSuggestion(val amount: Long?, val note: String, val category: String, val day: Long)
+internal data class ExpenseSuggestion(val amount: Long?, val note: String, val category: String, val day: Long, val walletId: Long?)
 
-internal data class ExpenseSuggestions(val items: List<ExpenseSuggestion>, val walletId: Long?)
+internal data class ExpenseSuggestions(val items: List<ExpenseSuggestion>) {
+    val walletId: Long? get() = items.map(ExpenseSuggestion::walletId).distinct().singleOrNull()
+}
 
 private val separator = Regex("[;\\n]+|(?<![0-9]),|,(?![0-9])|\\s+(?:và|rồi|cộng với)\\s+", RegexOption.IGNORE_CASE)
-private val walletMarker = Regex("(?iu)(?:^|\\s)(?:đều|bằng|qua ví|từ ví|trả bằng|ví)\\s+(.+)$")
+private val walletMarker = Regex("(?iu)(?:^|\\s)(đều(?: qua)?|trả bằng(?: ví)?|bằng(?: ví)?|qua(?: ví)?|từ ví|ví)\\s+(.+)$")
+private val wordBoundary = Regex("\\s+")
 private val number = "(?:[0-9]{1,3}(?: [0-9]{3})+|[0-9]+(?:[.,][0-9]+)*)"
 private const val million = "triệu|trieu|tr"
 private const val thousand = "nghìn|nghin|ngàn|ngan|k"
@@ -22,21 +25,13 @@ private val digitWords = mapOf("không" to 0, "một" to 1, "mốt" to 1, "hai" 
 
 internal fun suggestExpenses(input: String, wallets: List<Wallet>, today: LocalDate): ExpenseSuggestions {
     val parts = separator.split(Normalizer.normalize(input.trim(), Normalizer.Form.NFC)).filter { it.isNotBlank() }
-    val clauses = parts.map { part ->
-        val text = part.trim().trimEnd('.', '!', '?')
-        val marker = walletMarker.find(text)?.takeIf { match ->
-            val suffix = match.groupValues[1].trim()
-            wallets.any { foldVietnamese(it.name) == foldVietnamese(suffix) } || findAmounts(suffix).isEmpty()
-        }
-        val name = marker?.groupValues?.get(1)?.trim()
-        (marker?.let { text.removeRange(it.range).trim() } ?: text) to name
-    }
-    val walletNames = clauses.mapNotNull { it.second }
-        .map(::foldVietnamese).distinct()
-    val walletId = walletNames.singleOrNull()?.let { name -> wallets.singleOrNull { foldVietnamese(it.name) == name }?.id }
-        ?: wallets.singleOrNull()?.id
-    val items = clauses.flatMap { (text, _) ->
+    val walletsByName = wallets.groupBy { foldVietnamese(it.name) }
+    val clauses = parts.map { parseExpenseClause(it.trim().trimEnd('.', '!', '?'), walletsByName) }
+    val sharedName = clauses.filter { it.shared }.mapNotNull { it.walletName }.distinct().singleOrNull()
+    val items = clauses.flatMap { (text, walletName, shared) ->
         if (text.isBlank()) return@flatMap emptyList()
+        val name = if (shared) sharedName else walletName ?: sharedName
+        val walletId = wallets.singleOrNull()?.id ?: walletsByName[name]?.singleOrNull()?.id
         val candidates = findAmounts(text).sortedBy { it.range.first }
         if (candidates.size > 1) {
             var start = 0
@@ -48,19 +43,42 @@ internal fun suggestExpenses(input: String, wallets: List<Wallet>, today: LocalD
             if (text.substring(start).isBlank() && phrases.all { (phrase, value) ->
                     phrase.any(Char::isLetter) && value != null && foldVietnamese(phrase) !in setOf("le", "linh")
                 }) {
-                return@flatMap phrases.map { (note, value) -> suggestion(note, value, today) }
+                return@flatMap phrases.map { (note, value) -> suggestion(note, value, today, walletId) }
             }
         }
         val amount = candidates.singleOrNull()
         val note = (amount?.let { text.removeRange(it.range) } ?: text).trim().replace(Regex("\\s+"), " ")
-        listOf(suggestion(note, amount?.value, today))
+        listOf(suggestion(note, amount?.value, today, walletId))
     }
-    return ExpenseSuggestions(items, walletId)
+    return ExpenseSuggestions(items)
 }
 
-private fun suggestion(note: String, amount: Long?, today: LocalDate): ExpenseSuggestion {
+private data class ExpenseClause(val text: String, val walletName: String? = null, val shared: Boolean = false)
+
+private fun parseExpenseClause(text: String, walletsByName: Map<String, List<Wallet>>): ExpenseClause {
+    val marker = walletMarker.findAll(text).firstOrNull {
+        val name = foldVietnamese(it.groupValues[2].trim())
+        name in walletsByName || name == "chuyen khoan" || name == "ngan hang" ||
+            (foldVietnamese(it.groupValues[1]).startsWith("deu") && findAmounts(it.groupValues[2]).isEmpty())
+    }
+    if (marker != null) {
+        val prefix = text.substring(0, marker.range.first).trim()
+        val name = foldVietnamese(marker.groupValues[2].trim())
+        return ExpenseClause(prefix, name, prefix.isEmpty() || foldVietnamese(marker.groupValues[1]).startsWith("deu"))
+    }
+    val suffix = wordBoundary.findAll(text).firstOrNull {
+        val name = foldVietnamese(text.substring(it.range.last + 1))
+        (name in walletsByName || name == "chuyen khoan" || name == "tien mat") &&
+            findAmounts(text.substring(0, it.range.first)).isNotEmpty()
+    }
+    return if (suffix == null) ExpenseClause(text) else ExpenseClause(
+        text.substring(0, suffix.range.first), foldVietnamese(text.substring(suffix.range.last + 1))
+    )
+}
+
+private fun suggestion(note: String, amount: Long?, today: LocalDate, walletId: Long?): ExpenseSuggestion {
     val day = if (foldVietnamese(note).contains("hom qua")) today.minusDays(1) else today
-    return ExpenseSuggestion(amount, note.take(100), suggestCategory(note), day.toEpochDay())
+    return ExpenseSuggestion(amount, note.take(100), suggestCategory(note), day.toEpochDay(), walletId)
 }
 
 private data class AmountMatch(val range: IntRange, val value: Long?)
@@ -138,5 +156,5 @@ internal fun suggestCategory(note: String): String {
     }
 }
 
-private fun foldVietnamese(value: String): String = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+internal fun foldVietnamese(value: String): String = Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD)
     .replace(Regex("\\p{M}+"), "").replace('đ', 'd')

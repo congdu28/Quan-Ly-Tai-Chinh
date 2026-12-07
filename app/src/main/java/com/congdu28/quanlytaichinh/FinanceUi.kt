@@ -59,7 +59,8 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
                         toggleLock: () -> Unit, pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean,
                         consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
                         installUpdate: () -> Unit, openBills: Boolean, consumeOpenBills: () -> Unit,
-                        billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit) {
+                        billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit,
+                        pickReceipt: () -> Unit) {
     val workspaceState = rememberSaveableStateHolder()
     if (locked) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -82,7 +83,8 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
     }
     workspaceState.SaveableStateProvider("finance-workspace") {
         FinanceWorkspace(model, authMessage, toggleLock, pickVietQr, updates, openUpdates, consumeOpenUpdates,
-            notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled, enableBillNotifications)
+            notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled, enableBillNotifications,
+            pickDataFile, pickReceipt)
     }
 }
 
@@ -91,17 +93,20 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                              updates: UpdateModel, openUpdates: Boolean, consumeOpenUpdates: () -> Unit,
                              notificationsEnabled: Boolean, enableNotifications: () -> Unit, installUpdate: () -> Unit,
                              openBills: Boolean, consumeOpenBills: () -> Unit, billNotificationsEnabled: Boolean,
-                             enableBillNotifications: () -> Unit) {
+                             enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val ledger = snapshot.ledger
     val today by model.today.collectAsStateWithLifecycle()
     val bills = snapshot.bills
+    val categorySpending = remember(ledger, today) { ledger.monthlySpending(today) }
+    val spentByCategory = remember(categorySpending) { categorySpending.associate { it.category to it.current } }
     val pendingBills = remember(bills) { bills.filter { it.paidEntryId == null } }
     val paidBills = remember(bills) { bills.filter { it.paidEntryId != null }.asReversed() }
     val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
-    val plan by model.plan.collectAsStateWithLifecycle()
+    val plan = snapshot.plan
     val lockEnabled by model.lockEnabled.collectAsStateWithLifecycle()
     val qrImport by model.vietQrImport.collectAsStateWithLifecycle()
+    val receiptImport by model.receiptImport.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -117,6 +122,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     fun closeEntry() {
         draftState.removeState(draftKey)
         model.clearVietQr()
+        model.clearReceipt()
         dialog = null
         selectedId = null
     }
@@ -138,6 +144,19 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val dataFileState by model.dataFiles.collectAsStateWithLifecycle()
+    LaunchedEffect(dataFileState.message) {
+        dataFileState.message?.let { message ->
+            if (dataFileState.restored) {
+                closeEntry()
+                historyFilter = HistoryFilter()
+            }
+            if (dataFileState.pendingRestore == null) {
+                snackbar.showSnackbar(message)
+                model.consumeFileMessage(message)
+            }
+        }
+    }
     fun notify(ok: Boolean, message: String) {
         if (ok) dialog = null
         scope.launch { snackbar.showSnackbar(if (ok) message else "Lưu chưa thành công. Hãy thử lại.") }
@@ -145,12 +164,14 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     fun addEntry() {
         draftState.removeState("new-entry")
         model.clearVietQr()
+        model.clearReceipt()
         selectedId = null
         dialog = if (ledger.wallets.isEmpty()) "firstWallet" else "entry"
     }
     fun edit(entry: Entry) {
         draftState.removeState(entry.id)
         model.clearVietQr()
+        model.clearReceipt()
         selectedId = entry.id
         dialog = "entry"
     }
@@ -185,7 +206,15 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             item { Overview(ledger, plan, bills, today) { dialog = "plan" } }
                             item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
                             item { MonthlyTotals(ledger, today) }
+                            item { FinanceSecondaryButton("Xem tổng kết tháng", { dialog = "monthlySpending" }) }
                             item { BillsShortcut(bills, today) { open(Page.BILLS) } }
+                            item {
+                                CategoryBudgetsCard(snapshot.budgets, spentByCategory, edit = { dialog = "budgets" }) { category ->
+                                    historyFilter = HistoryFilter(type = EntryType.EXPENSE, category = category,
+                                        firstDay = today.withDayOfMonth(1).toEpochDay(), lastDay = today.toEpochDay())
+                                    open(Page.HISTORY)
+                                }
+                            }
                             item { SectionTitle("Giao dịch gần đây", if (ledger.entries.isEmpty()) null else "Xem tất cả") { open(Page.HISTORY) } }
                             if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Ghi một khoản thu hoặc chi để bắt đầu theo dõi.") }
                             items(ledger.entries.take(4), key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
@@ -196,6 +225,11 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                 Heading("Lịch sử", "$count giao dịch", Icons.AutoMirrored.Filled.List)
                             }
                             item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                            if (ledger.entries.isNotEmpty() || historyFilter.isActive) item {
+                                FinanceField(historyFilter.query, { query ->
+                                    historyFilter = historyFilter.copy(query = query.take(100))
+                                }, "Tìm theo ghi chú", Modifier.testTag("history-search"))
+                            }
                             if (ledger.entries.isNotEmpty() || historyFilter.isActive) item {
                                 HistoryFilterBar(historyFilter, ledger.wallets, { dialog = "historyFilter" }) {
                                     historyFilter = HistoryFilter()
@@ -251,6 +285,21 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             item { Heading("Cài đặt", "Bảo mật, cập nhật và kế hoạch", Icons.Default.Settings) }
                             item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
                             item {
+                                SettingsPanel(Icons.Default.Settings, "Sao lưu và xuất dữ liệu",
+                                    "Bản sao lưu JSON chứa dữ liệu tài chính. Hãy lưu tệp ở nơi riêng tư.") {
+                                    Button(enabled = !dataFileState.busy, onClick = { pickDataFile(FinanceFileAction.BACKUP) }) {
+                                        Text("Sao lưu dữ liệu")
+                                    }
+                                    OutlinedButton(enabled = !dataFileState.busy, onClick = { pickDataFile(FinanceFileAction.RESTORE) }) {
+                                        Text("Khôi phục từ tệp")
+                                    }
+                                    OutlinedButton(enabled = !dataFileState.busy, onClick = { pickDataFile(FinanceFileAction.CSV) }) {
+                                        Text("Xuất giao dịch CSV")
+                                    }
+                                    if (dataFileState.busy) Text("Đang xử lý tệp…")
+                                }
+                            }
+                            item {
                                 SettingsPanel(Icons.Default.Lock, "Khóa khi rời ứng dụng", "Mở lại bằng sinh trắc học hoặc mã khóa Android.") {
                                     FinanceSecondaryButton(if (lockEnabled) "Tắt khóa" else "Bật khóa", toggleLock)
                                     authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -268,6 +317,19 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
     }
+    dataFileState.pendingRestore?.let { backup ->
+        FinanceSheet(
+            onDismissRequest = model::dismissRestore, allowDismiss = !dataFileState.busy,
+            title = { Text("Khôi phục dữ liệu từ tệp?") },
+            text = { DialogFields {
+                Text("Bản sao có ${backup.ledger.wallets.size} ví, ${backup.ledger.entries.size} giao dịch và ${backup.bills.size} hóa đơn.")
+                Text("Khôi phục sẽ thay thế toàn bộ ví, giao dịch, hóa đơn, kế hoạch và ngân sách hiện tại.")
+                dataFileState.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            } },
+            confirmButton = { Button(enabled = !dataFileState.busy, onClick = model::confirmRestore) { Text("Thay thế và khôi phục") } },
+            dismissButton = { TextButton(enabled = !dataFileState.busy, onClick = model::dismissRestore) { Text("Hủy") } }
+        )
+    }
     val dismiss = { dialog = null }
     when (dialog) {
         "wallet", "firstWallet" -> WalletDialog(dismiss) { name, opening, release ->
@@ -277,7 +339,13 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 if (ok && first) dialog = "entry" else notify(ok, "Đã thêm ví")
             }
         }
-        "plan" -> PlanDialog(plan, dismiss) { model.updatePlan(it); notify(true, "Đã cập nhật kế hoạch") }
+        "plan" -> PlanDialog(plan, dismiss) { value, release ->
+            model.updatePlan(value) { ok -> release(); notify(ok, "Đã cập nhật kế hoạch") }
+        }
+        "budgets" -> CategoryBudgetEditor(snapshot.budgets, dismiss) { budgets, release ->
+            model.saveBudgets(budgets) { ok -> release(); notify(ok, "Đã lưu ngân sách") }
+        }
+        "monthlySpending" -> MonthlySpendingSheet(today, categorySpending, dismiss)
         "billEditor" -> if (selectedBillId == null || (selectedBill != null && selectedBill.paidEntryId == null)) {
             BillEditor(selectedBill, dismiss, delete = { dialog = "billDelete" }) { bill, release ->
                 model.saveBill(bill) { ok -> release(); notify(ok, "Đã lưu hóa đơn") }
@@ -324,32 +392,47 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         "entry" -> {
             val entry = ledger.entries.find { it.id == selectedId }
             if (ledger.wallets.isNotEmpty() && (selectedId == null || entry != null)) {
-                when (val result = qrImport) {
-                    is VietQrImport.Issue -> FinanceSheet(onDismissRequest = model::clearVietQr, title = { Text("Chưa nhập được VietQR") },
-                        text = { Text(result.message) }, dismissButton = { TextButton(onClick = model::clearVietQr) { Text("Quay lại") } },
-                        confirmButton = { Button(onClick = { model.clearVietQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
-                    is VietQrImport.Ready -> EntryDialog(ledger.wallets, null, model::clearVietQr, qr = result.qr,
+                when (val receipt = receiptImport) {
+                    is ReceiptImport.Issue -> FinanceSheet(onDismissRequest = model::clearReceipt, title = { Text("Chưa đọc được ảnh") },
+                        text = { Text(receipt.message) },
+                        dismissButton = { TextButton(onClick = model::clearReceipt) { Text("Quay lại") } },
+                        confirmButton = { Button(onClick = { model.clearReceipt(); pickReceipt() }) { Text("Chọn ảnh khác") } })
+                    is ReceiptImport.Ready -> EntryDialog(ledger.wallets, null, model::clearReceipt, receipt = receipt.draft,
                         save = { value, release ->
                             model.save(value) { ok ->
                                 release()
                                 if (ok) closeEntry()
-                                notify(ok, "Đã lưu khoản chi từ VietQR")
+                                notify(ok, "Đã lưu giao dịch từ ảnh")
                             }
                         }, delete = {})
-                    VietQrImport.Idle, VietQrImport.Reading -> draftState.SaveableStateProvider(draftKey) {
-                        val reading = result == VietQrImport.Reading
-                        val inputOptions: (@Composable () -> Unit)? = if (entry == null) ({
-                            EntryInputActions({ dialog = "quickExpense" }, pickVietQr, reading)
-                        }) else null
-                        EntryDialog(ledger.wallets, entry, ::closeEntry, inputOptions = inputOptions, reading = reading,
-                            billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
+                    ReceiptImport.Idle, ReceiptImport.Reading -> when (val result = qrImport) {
+                        is VietQrImport.Issue -> FinanceSheet(onDismissRequest = model::clearVietQr, title = { Text("Chưa nhập được VietQR") },
+                            text = { Text(result.message) }, dismissButton = { TextButton(onClick = model::clearVietQr) { Text("Quay lại") } },
+                            confirmButton = { Button(onClick = { model.clearVietQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
+                        is VietQrImport.Ready -> EntryDialog(ledger.wallets, null, model::clearVietQr, qr = result.qr,
                             save = { value, release ->
                                 model.save(value) { ok ->
                                     release()
                                     if (ok) closeEntry()
-                                    notify(ok, "Đã lưu giao dịch")
+                                    notify(ok, "Đã lưu khoản chi từ VietQR")
                                 }
-                            }, delete = { dialog = "delete" })
+                            }, delete = {})
+                        VietQrImport.Idle, VietQrImport.Reading -> draftState.SaveableStateProvider(draftKey) {
+                            val readingQr = result == VietQrImport.Reading
+                            val readingReceipt = receipt == ReceiptImport.Reading
+                            val inputOptions: (@Composable () -> Unit)? = if (entry == null) ({
+                                EntryInputActions({ dialog = "quickExpense" }, pickVietQr, pickReceipt, readingQr, readingReceipt)
+                            }) else null
+                            EntryDialog(ledger.wallets, entry, ::closeEntry, inputOptions = inputOptions, reading = readingQr || readingReceipt,
+                                billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
+                                save = { value, release ->
+                                    model.save(value) { ok ->
+                                        release()
+                                        if (ok) closeEntry()
+                                        notify(ok, "Đã lưu giao dịch")
+                                    }
+                                }, delete = { dialog = "delete" })
+                        }
                     }
                 }
             }
@@ -370,13 +453,19 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
 }
 
 @Composable
-private fun EntryInputActions(speak: () -> Unit, pickVietQr: () -> Unit, reading: Boolean) {
-    if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        QuickAction("Nói hoặc gõ khoản chi", R.drawable.ic_mic_outline, speak, !reading, Modifier.fillMaxWidth())
-        QuickAction(if (reading) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh", R.drawable.ic_scan_outline, pickVietQr, !reading, Modifier.fillMaxWidth())
-    } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        QuickAction("Nói hoặc gõ khoản chi", R.drawable.ic_mic_outline, speak, !reading, Modifier.weight(1f))
-        QuickAction(if (reading) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh", R.drawable.ic_scan_outline, pickVietQr, !reading, Modifier.weight(1f))
+private fun EntryInputActions(speak: () -> Unit, pickVietQr: () -> Unit, pickReceipt: () -> Unit, readingQr: Boolean, readingReceipt: Boolean) {
+    val enabled = !readingQr && !readingReceipt
+    val qrLabel = if (readingQr) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh"
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (LocalDensity.current.fontScale > 1.3f) {
+            QuickAction("Nói hoặc gõ khoản chi", R.drawable.ic_mic_outline, speak, enabled, Modifier.fillMaxWidth())
+            QuickAction(qrLabel, R.drawable.ic_scan_outline, pickVietQr, enabled, Modifier.fillMaxWidth())
+        } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            QuickAction("Nói hoặc gõ khoản chi", R.drawable.ic_mic_outline, speak, enabled, Modifier.weight(1f))
+            QuickAction(qrLabel, R.drawable.ic_scan_outline, pickVietQr, enabled, Modifier.weight(1f))
+        }
+        QuickAction(if (readingReceipt) "Đang đọc chữ trong ảnh…" else "Đọc ảnh hóa đơn hoặc chuyển khoản",
+            R.drawable.ic_scan_outline, pickReceipt, enabled, Modifier.fillMaxWidth())
     }
 }
 
@@ -406,10 +495,11 @@ private fun HistoryFilterBar(filter: HistoryFilter, wallets: List<Wallet>, open:
         }
         if (filter.isActive) {
             val labels = listOfNotNull(
-                wallets.find { it.id == filter.walletId }?.name, filter.type?.label,
+                wallets.find { it.id == filter.walletId }?.name, filter.type?.label, filter.category,
                 filter.firstDay?.let { "Từ ${dateText(it)}" }, filter.lastDay?.let { "Đến ${dateText(it)}" }
             )
-            Text(labels.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (labels.isNotEmpty()) Text(labels.joinToString(" · "), style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

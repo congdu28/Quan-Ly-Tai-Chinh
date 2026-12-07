@@ -14,6 +14,7 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
@@ -66,11 +67,21 @@ interface FinanceDao {
     @Update suspend fun update(entry: Entry): Int
     @Query("DELETE FROM Entry WHERE id = :entryId") suspend fun deleteEntry(entryId: Long): Int
     @Insert suspend fun insertBill(bill: Bill): Long
+    @Insert suspend fun insertWallets(wallets: List<Wallet>)
+    @Insert suspend fun insertBills(bills: List<Bill>)
+    @Query("DELETE FROM Bill") suspend fun clearBills()
+    @Query("DELETE FROM Entry") suspend fun clearEntries()
+    @Query("DELETE FROM Wallet") suspend fun clearWallets()
+    @Query("SELECT * FROM SavedPlan WHERE id = 1") suspend fun savedPlan(): SavedPlan?
+    @Upsert suspend fun savePlan(plan: SavedPlan)
+    @Query("SELECT * FROM CategoryBudget ORDER BY category") suspend fun budgets(): List<CategoryBudget>
+    @Upsert suspend fun saveBudgets(budgets: List<CategoryBudget>)
+    @Query("DELETE FROM CategoryBudget") suspend fun clearBudgets()
     @Update suspend fun updateBill(bill: Bill)
     @Query("DELETE FROM Bill WHERE id = :id AND paidEntryId IS NULL") suspend fun deleteUnpaidBill(id: Long): Int
 }
 
-@Database(entities = [Wallet::class, Entry::class, Bill::class], version = 2)
+@Database(entities = [Wallet::class, Entry::class, Bill::class, SavedPlan::class, CategoryBudget::class], version = 3)
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun finance(): FinanceDao
 
@@ -91,16 +102,36 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS SavedPlan (id INTEGER NOT NULL PRIMARY KEY, payday INTEGER, reserve INTEGER NOT NULL)")
+                db.execSQL("CREATE TABLE IF NOT EXISTS CategoryBudget (category TEXT NOT NULL PRIMARY KEY, amount INTEGER NOT NULL)")
+            }
+        }
+
         internal fun get(context: android.content.Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "finance.db")
-                .addMigrations(MIGRATION_1_2).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
         }
     }
 }
 
-internal data class FinanceSnapshot(val ledger: Ledger = Ledger(), val bills: List<Bill> = emptyList())
-
 data class BalancePlan(val payday: Long? = null, val reserve: Long = 0)
+
+@Entity
+data class SavedPlan(@PrimaryKey val id: Int = 1, val payday: Long?, val reserve: Long) {
+    internal fun toPlan() = BalancePlan(payday, reserve)
+}
+
+@Entity
+data class CategoryBudget(@PrimaryKey val category: String, val amount: Long)
+
+internal data class FinanceSnapshot(
+    val ledger: Ledger = Ledger(),
+    val bills: List<Bill> = emptyList(),
+    val plan: BalancePlan = BalancePlan(),
+    val budgets: List<CategoryBudget> = emptyList()
+)
 
 internal enum class SpendingKind(val title: String) {
     TOTAL("Tổng số dư"), AFTER_RESERVE("Còn sau khi để dành"), UNTIL_PAYDAY("Có thể chi đến kỳ lương"), SHORTFALL("Thiếu")
@@ -147,17 +178,26 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     private val database = FinanceDatabase.get(application)
     private val dao = database.finance()
     private val preferences = application.getSharedPreferences("finance_settings", 0)
-    internal val snapshot = database.invalidationTracker.createFlow("Wallet", "Entry", "Bill").map {
-        database.withTransaction { FinanceSnapshot(Ledger(dao.wallets(), dao.entries()), dao.bills()) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot())
-    val plan = MutableStateFlow(BalancePlan(
+    private val legacyPlan = BalancePlan(
         preferences.getLong("payday", Long.MIN_VALUE).takeUnless { it == Long.MIN_VALUE },
         preferences.getLong("reserve", 0)
-    ))
+    )
+    internal val snapshot = database.invalidationTracker.createFlow("Wallet", "Entry", "Bill", "SavedPlan", "CategoryBudget")
+        .map { database.readFinance(legacyPlan) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot(plan = legacyPlan))
     val lockEnabled = MutableStateFlow(preferences.getBoolean("biometric", false))
     internal val today = MutableStateFlow(LocalDate.now())
     internal val vietQrImport = MutableStateFlow<VietQrImport>(VietQrImport.Idle)
+    internal val receiptImport = MutableStateFlow<ReceiptImport>(ReceiptImport.Idle)
+    private val dataFileController = FinanceDataFiles(application, viewModelScope, ::readFinance, ::restoreFinance)
+    internal val dataFiles = dataFileController.state
+    internal fun openDataFile(uri: android.net.Uri, action: FinanceFileAction) = dataFileController.open(uri, action)
+    internal fun dataFilePickerUnavailable() = dataFileController.unavailable()
+    internal fun confirmRestore() = dataFileController.restore()
+    internal fun dismissRestore() = dataFileController.dismissRestore()
+    internal fun consumeFileMessage(message: String) = dataFileController.consumeMessage(message)
     private var qrScan: Job? = null
+    private var receiptScan: Job? = null
 
     internal fun scanVietQrPhoto(photo: android.net.Uri) {
         qrScan?.cancel()
@@ -170,6 +210,19 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     internal fun clearVietQr() {
         qrScan?.cancel()
         vietQrImport.value = VietQrImport.Idle
+    }
+
+    internal fun scanReceiptPhoto(photo: android.net.Uri) {
+        receiptScan?.cancel()
+        receiptImport.value = ReceiptImport.Reading
+        receiptScan = viewModelScope.launch {
+            receiptImport.value = scanReceipt(getApplication(), photo, today.value)
+        }
+    }
+
+    internal fun clearReceipt() {
+        receiptScan?.cancel()
+        receiptImport.value = ReceiptImport.Idle
     }
 
     fun addWallet(name: String, opening: Long, complete: (Boolean) -> Unit) =
@@ -209,10 +262,23 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
 
     internal fun removeBill(bill: Bill, complete: (Boolean) -> Unit) = mutateBills(complete) { dao.deleteUnpaidBill(bill.id) > 0 }
 
-    fun updatePlan(value: BalancePlan) {
-        preferences.edit().putLong("payday", value.payday ?: Long.MIN_VALUE).putLong("reserve", value.reserve).apply()
-        plan.value = value
+    fun updatePlan(value: BalancePlan, complete: (Boolean) -> Unit) =
+        write(complete) { dao.savePlan(SavedPlan(payday = value.payday, reserve = value.reserve)) }
+
+    internal fun saveBudgets(budgets: List<CategoryBudget>, complete: (Boolean) -> Unit) = write(complete) {
+        database.withTransaction {
+            dao.clearBudgets()
+            dao.saveBudgets(budgets)
+        }
     }
+
+    internal suspend fun readFinance(): FinanceSnapshot = database.readFinance(legacyPlan)
+
+    internal fun restoreFinance(backup: FinanceSnapshot, complete: (Boolean) -> Unit) =
+        mutateBills(complete) {
+            database.replaceFinance(backup)
+            true
+        }
 
     fun updateLock(enabled: Boolean) {
         preferences.edit().putBoolean("biometric", enabled).apply()
