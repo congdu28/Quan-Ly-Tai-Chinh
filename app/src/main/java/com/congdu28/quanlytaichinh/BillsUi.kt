@@ -77,7 +77,7 @@ internal fun BillEditor(bill: Bill?, dismiss: () -> Unit, delete: () -> Unit, sa
         text = {
             DialogFields {
                 FinanceField(title, { title = it.take(70) }, "Tên hóa đơn", Modifier.testTag("bill-title"),
-                    placeholder = { Text("Ví dụ: Tiền nhà") })
+                    placeholder = { Text("Tiền nhà, tiền điện…") })
                 AmountField(amount, { amount = it }, "Số tiền dự kiến", Modifier.testTag("bill-amount"))
                 DateField("Ngày đến hạn", day) { day = it }
                 if (bill?.nextCreated == true) {

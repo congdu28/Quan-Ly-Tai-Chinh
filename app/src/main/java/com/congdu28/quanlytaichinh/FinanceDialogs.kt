@@ -65,7 +65,7 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
             DialogFields {
                 DateField("Ngày nhận lương (tùy chọn)", payday, earliest = today) { payday = it }
                 AmountField(reserve, { reserve = it }, "Số tiền cần để dành", Modifier.testTag("plan-reserve"))
-                Text("Nhập tổng tiền bạn muốn giữ lại. Tổng quan sẽ trừ khoản này khỏi số dư.")
+                Text("Nhập tiền bạn muốn dành riêng. Hóa đơn đã tạo trong app được tính riêng đến ngày nhận lương.")
                 if (payday?.let { it < today } == true) Text("Kỳ lương đã qua. Chọn ngày mới hoặc bỏ ngày để chỉ giữ khoản để dành.")
                 if (payday != null) TextButton(onClick = { payday = null }) { Text("Bỏ ngày đã chọn") }
             }
