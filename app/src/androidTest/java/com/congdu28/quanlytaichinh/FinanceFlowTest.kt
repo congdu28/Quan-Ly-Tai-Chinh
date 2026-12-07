@@ -27,11 +27,14 @@ class FinanceFlowTest {
         rule.onNodeWithTag("quick-expense-input").performTextInput("Cơm 45k, gửi xe 10k")
         rule.onNodeWithText("Xem bản nháp").performClick()
         rule.onNodeWithText("Lưu 2 khoản chi").performClick()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("−10.000 ₫").fetchSemanticsNodes().isNotEmpty() }
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("3 giao dịch").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−10.000 ₫"))
         rule.onNodeWithText("−10.000 ₫").assertIsDisplayed()
 
         rule.activityRule.scenario.recreate()
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("−55.000 ₫").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("3 giao dịch").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−55.000 ₫"))
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
     }
 }
