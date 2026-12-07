@@ -10,6 +10,7 @@ internal suspend fun payBill(database: FinanceDatabase, expected: Bill, walletId
     return database.withTransaction {
         val bill = dao.bill(expected.id) ?: return@withTransaction false
         if (bill != expected || bill.paidEntryId != null) return@withTransaction false
+        if (dao.wallet(walletId)?.archived == true) return@withTransaction false
         val entryId = dao.insert(Entry(type = EntryType.EXPENSE, amount = amount, walletId = walletId,
             category = "Hóa đơn", note = bill.title, day = paymentDay))
         val nextDay = if (bill.nextCreated) null else bill.nextDue()
@@ -22,7 +23,11 @@ internal suspend fun payBill(database: FinanceDatabase, expected: Bill, walletId
 internal suspend fun deleteEntryAndReopenBill(database: FinanceDatabase, entryId: Long): Boolean {
     val dao = database.finance()
     return database.withTransaction {
+        val entry = dao.entry(entryId) ?: return@withTransaction false
+        if (entry.type == EntryType.ADJUSTMENT) return@withTransaction false
         dao.billForEntry(entryId)?.let { dao.updateBill(it.copy(paidEntryId = null)) }
-        dao.deleteEntry(entryId) > 0
+        if (dao.deleteEntry(entryId) == 0) return@withTransaction false
+        dao.reopenChangedWallets(listOfNotNull(entry.walletId, entry.targetId))
+        true
     }
 }

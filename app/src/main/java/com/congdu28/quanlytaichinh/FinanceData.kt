@@ -3,6 +3,7 @@ package com.congdu28.quanlytaichinh
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -29,11 +30,17 @@ import kotlinx.coroutines.Job
 enum class EntryType(val label: String, val categories: List<String>) {
     EXPENSE("Khoản chi", listOf("Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Khác")),
     INCOME("Khoản thu", listOf("Lương", "Thưởng", "Thu nhập thêm", "Khác")),
-    TRANSFER("Chuyển ví", emptyList())
+    TRANSFER("Chuyển ví", emptyList()),
+    ADJUSTMENT("Điều chỉnh số dư", emptyList())
 }
 
 @Entity
-data class Wallet(@PrimaryKey(autoGenerate = true) val id: Long = 0, val name: String, val opening: Long)
+data class Wallet(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    val opening: Long,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false
+)
 
 @Entity(
     foreignKeys = [
@@ -56,7 +63,22 @@ data class Entry(
 @Dao
 interface FinanceDao {
     @Query("SELECT * FROM Wallet ORDER BY id") suspend fun wallets(): List<Wallet>
+    @Query("SELECT * FROM Wallet WHERE id = :id") suspend fun wallet(id: Long): Wallet?
+    @Query("UPDATE Wallet SET name = :name WHERE id = :id") suspend fun renameWallet(id: Long, name: String): Int
+    @Query("UPDATE Wallet SET archived = :archived WHERE id = :id") suspend fun setWalletArchived(id: Long, archived: Boolean): Int
+    @Query("""
+        SELECT opening + COALESCE((
+            SELECT SUM(CASE
+                WHEN type = 'TRANSFER' AND targetId = :id THEN amount
+                WHEN type IN ('INCOME', 'ADJUSTMENT') THEN amount
+                ELSE -amount
+            END)
+            FROM Entry WHERE walletId = :id OR (type = 'TRANSFER' AND targetId = :id)
+        ), 0) FROM Wallet WHERE id = :id
+    """)
+    suspend fun walletBalance(id: Long): Long?
     @Query("SELECT * FROM Entry ORDER BY day DESC, id DESC") suspend fun entries(): List<Entry>
+    @Query("SELECT * FROM Entry WHERE id = :id") suspend fun entry(id: Long): Entry?
     @Query("SELECT * FROM Bill ORDER BY dueDay, id") suspend fun bills(): List<Bill>
     @Query("SELECT * FROM Bill WHERE id = :id") suspend fun bill(id: Long): Bill?
     @Query("SELECT * FROM Bill WHERE paidEntryId = :entryId") suspend fun billForEntry(entryId: Long): Bill?
@@ -81,7 +103,7 @@ interface FinanceDao {
     @Query("DELETE FROM Bill WHERE id = :id AND paidEntryId IS NULL") suspend fun deleteUnpaidBill(id: Long): Int
 }
 
-@Database(entities = [Wallet::class, Entry::class, Bill::class, SavedPlan::class, CategoryBudget::class], version = 3)
+@Database(entities = [Wallet::class, Entry::class, Bill::class, SavedPlan::class, CategoryBudget::class], version = 4)
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun finance(): FinanceDao
 
@@ -109,9 +131,15 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Wallet ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         internal fun get(context: android.content.Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "finance.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
         }
     }
 }
@@ -140,9 +168,13 @@ internal enum class SpendingKind(val title: String) {
 internal data class SpendingSummary(val kind: SpendingKind, val amount: Long, val paydayExpired: Boolean, val heldBills: Long = 0)
 
 data class Ledger(val wallets: List<Wallet> = emptyList(), val entries: List<Entry> = emptyList()) {
+    val activeWallets: List<Wallet> get() = wallets.filterNot(Wallet::archived)
     val balances: Map<Long, Long> = wallets.associate { it.id to it.opening }.toMutableMap().apply {
         for (entry in this@Ledger.entries) {
-            val delta = if (entry.type == EntryType.INCOME) entry.amount else -entry.amount
+            val delta = when (entry.type) {
+                EntryType.INCOME, EntryType.ADJUSTMENT -> entry.amount
+                EntryType.EXPENSE, EntryType.TRANSFER -> -entry.amount
+            }
             computeIfPresent(entry.walletId) { _, balance -> balance + delta }
             if (entry.type == EntryType.TRANSFER) {
                 entry.targetId?.let { target -> computeIfPresent(target) { _, balance -> balance + entry.amount } }
@@ -228,17 +260,29 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     fun addWallet(name: String, opening: Long, complete: (Boolean) -> Unit) =
         write(complete) { dao.insert(Wallet(name = name, opening = opening)) }
 
-    fun save(entry: Entry, complete: (Boolean) -> Unit) = mutate(complete) {
-        database.withTransaction {
-            if (entry.id == 0L) {
-                dao.insert(entry)
-                true
-            } else if (entry.type != EntryType.EXPENSE && dao.billForEntry(entry.id) != null) false
-            else dao.update(entry) > 0
-        }
+    internal fun renameWallet(walletId: Long, name: String, complete: (Boolean) -> Unit) = mutate(complete) {
+        val trimmed = name.trim()
+        trimmed.length in 1..45 && dao.renameWallet(walletId, trimmed) > 0
     }
 
-    fun saveExpenses(entries: List<Entry>, complete: (Boolean) -> Unit) = write(complete) { dao.insert(entries) }
+    internal fun setWalletArchived(walletId: Long, archived: Boolean, complete: (Boolean) -> Unit) =
+        mutate(complete) { database.setWalletArchived(walletId, archived) }
+
+    internal fun adjustWallet(walletId: Long, expected: Long, actual: Long, reason: String, complete: (Boolean) -> Unit) =
+        mutate(complete) { database.adjustWallet(walletId, expected, actual, reason, LocalDate.now().toEpochDay()) }
+
+    fun save(entry: Entry, complete: (Boolean) -> Unit) = mutate(complete) { database.saveLedgerEntry(entry) }
+
+    fun saveExpenses(entries: List<Entry>, complete: (Boolean) -> Unit) = mutate(complete) {
+        database.withTransaction {
+            if (entries.any { it.id != 0L || it.type != EntryType.EXPENSE || it.amount !in 1..MAX_AMOUNT ||
+                    it.targetId != null || dao.wallet(it.walletId)?.archived != false }) {
+                return@withTransaction false
+            }
+            dao.insert(entries)
+            true
+        }
+    }
 
     fun remove(entry: Entry, complete: (Boolean) -> Unit) = mutateBills(complete) { deleteEntryAndReopenBill(database, entry.id) }
 

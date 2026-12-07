@@ -15,7 +15,7 @@ private data class FilterChoice<T>(val value: T?, val label: String)
 @Composable
 internal fun HistoryFilterSheet(initial: HistoryFilter, wallets: List<Wallet>, dismiss: () -> Unit, apply: (HistoryFilter) -> Unit) {
     var draft by rememberSaveable { mutableStateOf(initial) }
-    val walletChoices = listOf(FilterChoice<Long>(null, "Tất cả ví")) + wallets.map { FilterChoice(it.id, it.name) }
+    val walletChoices = listOf(FilterChoice<Long>(null, "Tất cả ví")) + wallets.map { FilterChoice(it.id, walletLabel(it)) }
     val typeChoices = listOf(FilterChoice<EntryType>(null, "Tất cả loại")) + EntryType.entries.map { FilterChoice(it, it.label) }
     val categories = draft.type?.categories ?: (EntryType.EXPENSE.categories + EntryType.INCOME.categories).distinct()
     val categoryChoices = listOf(FilterChoice<String>(null, "Tất cả danh mục")) + categories.map { FilterChoice(it, it) }

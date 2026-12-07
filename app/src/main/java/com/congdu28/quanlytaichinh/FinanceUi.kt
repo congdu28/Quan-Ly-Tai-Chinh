@@ -96,6 +96,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                              enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val ledger = snapshot.ledger
+    val activeWallets = remember(ledger.wallets) { ledger.activeWallets }
+    val archivedWallets = remember(ledger.wallets) { ledger.wallets.filter(Wallet::archived) }
     val today by model.today.collectAsStateWithLifecycle()
     val bills = snapshot.bills
     val categorySpending = remember(ledger, today) { ledger.monthlySpending(today) }
@@ -110,6 +112,9 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedWalletId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showArchivedWallets by rememberSaveable { mutableStateOf(false) }
+    val selectedWallet = ledger.wallets.find { it.id == selectedWalletId }
     var selectedBillId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selectedBill = bills.find { it.id == selectedBillId }
     var historyFilter by rememberSaveable { mutableStateOf(HistoryFilter()) }
@@ -157,29 +162,46 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
     }
-    fun notify(ok: Boolean, message: String) {
+    fun notify(ok: Boolean, message: String, failure: String = "Lưu chưa thành công. Hãy thử lại.") {
         if (ok) dialog = null
-        scope.launch { snackbar.showSnackbar(if (ok) message else "Lưu chưa thành công. Hãy thử lại.") }
+        scope.launch { snackbar.showSnackbar(if (ok) message else failure) }
     }
     fun addEntry() {
         draftState.removeState("new-entry")
         model.clearVietQr()
         model.clearReceipt()
         selectedId = null
-        dialog = if (ledger.wallets.isEmpty()) "firstWallet" else "entry"
+        when {
+            ledger.wallets.isEmpty() -> dialog = "firstWallet"
+            activeWallets.isEmpty() -> {
+                showArchivedWallets = true
+                page = Page.WALLETS
+                listState.requestScrollToItem(0)
+            }
+            else -> dialog = "entry"
+        }
     }
     fun edit(entry: Entry) {
         draftState.removeState(entry.id)
         model.clearVietQr()
         model.clearReceipt()
         selectedId = entry.id
-        dialog = "entry"
+        dialog = if (entry.type == EntryType.ADJUSTMENT) "adjustmentDetails" else "entry"
     }
     fun open(pageToOpen: Page) {
         if (page != pageToOpen) {
             page = pageToOpen
             listState.requestScrollToItem(0)
         }
+    }
+    fun manageWallet(wallet: Wallet) {
+        selectedWalletId = wallet.id
+        dialog = "walletActions"
+    }
+    val recordAction = when {
+        ledger.wallets.isEmpty() -> "Tạo ví đầu tiên"
+        activeWallets.isEmpty() -> "Chọn ví để ghi giao dịch"
+        else -> "Ghi giao dịch"
     }
     BackHandler(enabled = page == Page.BILLS && dialog == null) { open(Page.HOME) }
 
@@ -204,7 +226,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         Page.HOME -> {
                             item { Heading("Tổng quan", "Tháng ${today.monthValue} · ${today.year}", Icons.Default.DateRange) }
                             item { Overview(ledger, plan, bills, today) { dialog = "plan" } }
-                            item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                            item { PrimaryAction(recordAction, ::addEntry) }
                             item { MonthlyTotals(ledger, today) }
                             item { FinanceSecondaryButton("Xem tổng kết tháng", { dialog = "monthlySpending" }) }
                             item { BillsShortcut(bills, today) { open(Page.BILLS) } }
@@ -224,7 +246,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                 val count = if (historyFilter.isActive) "${historyEntries.size}/${ledger.entries.size}" else "${ledger.entries.size}"
                                 Heading("Lịch sử", "$count giao dịch", Icons.AutoMirrored.Filled.List)
                             }
-                            item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                            item { PrimaryAction(recordAction, ::addEntry) }
                             if (ledger.entries.isNotEmpty() || historyFilter.isActive) item {
                                 FinanceField(historyFilter.query, { query ->
                                     historyFilter = historyFilter.copy(query = query.take(100))
@@ -245,17 +267,20 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         Page.WALLETS -> {
                             item { Heading("Ví của bạn", "Tổng số dư ${money(ledger.total)}") }
                             item { PrimaryAction("Thêm ví") { dialog = "wallet" } }
-                            if (ledger.wallets.isEmpty()) item { EmptyCard("Chưa có ví", "Tạo ví Tiền mặt hoặc Ngân hàng và nhập số dư hiện tại.") }
-                            items(ledger.wallets, key = { it.id }) { wallet ->
-                                FinanceCard {
-                                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically) {
-                                        FinanceSymbol(R.drawable.ic_wallet_outline, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Text(wallet.name, style = MaterialTheme.typography.titleMedium)
-                                            Text(money(ledger.balances.getValue(wallet.id)), style = MaterialTheme.typography.titleLarge)
-                                        }
-                                    }
+                            if (activeWallets.isEmpty()) item {
+                                if (archivedWallets.isEmpty()) EmptyCard("Chưa có ví", "Tạo ví Tiền mặt hoặc Ngân hàng và nhập số dư hiện tại.")
+                                else EmptyCard("Chưa có ví đang dùng", "Thêm ví mới hoặc dùng lại một ví đã cất.")
+                            }
+                            items(activeWallets, key = { it.id }) { wallet ->
+                                WalletCard(wallet, ledger.balances.getValue(wallet.id)) { manageWallet(wallet) }
+                            }
+                            if (archivedWallets.isNotEmpty()) {
+                                item { FinanceSecondaryButton(
+                                    if (showArchivedWallets) "Ẩn ví đã cất" else "Ví đã cất (${archivedWallets.size})",
+                                    { showArchivedWallets = !showArchivedWallets }
+                                ) }
+                                if (showArchivedWallets) items(archivedWallets, key = { it.id }) { wallet ->
+                                    WalletCard(wallet, ledger.balances.getValue(wallet.id)) { manageWallet(wallet) }
                                 }
                             }
                         }
@@ -265,7 +290,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             item { PrimaryAction("Thêm hóa đơn") { selectedBillId = null; dialog = "billEditor" } }
                             if (pendingBills.isEmpty()) item { EmptyCard("Chưa có hóa đơn chờ thanh toán", "Thêm hóa đơn để theo dõi số tiền và ngày đến hạn.") }
                             items(pendingBills, key = { it.id }) { bill ->
-                                BillCard(bill, null, today, ledger.wallets.isNotEmpty(),
+                                BillCard(bill, null, today, activeWallets.isNotEmpty(),
                                     edit = { selectedBillId = bill.id; dialog = "billEditor" },
                                     pay = { selectedBillId = bill.id; dialog = "billPay" }, undo = {})
                             }
@@ -339,6 +364,42 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 if (ok && first) dialog = "entry" else notify(ok, "Đã thêm ví")
             }
         }
+        "walletActions" -> selectedWallet?.let { wallet ->
+            WalletActionsSheet(wallet, ledger.balances.getValue(wallet.id), dismiss,
+                rename = { dialog = "walletRename" },
+                history = {
+                    historyFilter = HistoryFilter(walletId = wallet.id)
+                    open(Page.HISTORY)
+                    dismiss()
+                },
+                adjust = { dialog = "walletAdjust" }, toggleArchive = { dialog = "walletArchive" })
+        }
+        "walletRename" -> selectedWallet?.let { wallet ->
+            WalletDialog({ dialog = "walletActions" }, wallet) { name, _, release ->
+                model.renameWallet(wallet.id, name) { ok -> release(); notify(ok, "Đã đổi tên ví") }
+            }
+        }
+        "walletArchive" -> selectedWallet?.let { wallet ->
+            WalletArchiveSheet(wallet, { dialog = "walletActions" }) { release ->
+                model.setWalletArchived(wallet.id, !wallet.archived) { ok ->
+                    release()
+                    notify(ok, if (wallet.archived) "Đã đưa ví trở lại" else "Đã cất ví",
+                        if (wallet.archived) "Chưa đưa được ví trở lại. Hãy thử lại." else "Chưa cất được ví. Hãy kiểm tra số dư.")
+                }
+            }
+        }
+        "walletAdjust" -> selectedWallet?.takeUnless(Wallet::archived)?.let { wallet ->
+            val balance = ledger.balances.getValue(wallet.id)
+            WalletAdjustmentSheet(wallet, balance, { dialog = "walletActions" }) { actual, reason, release ->
+                model.adjustWallet(wallet.id, balance, actual, reason) { ok ->
+                    release()
+                    notify(ok, "Đã ghi điều chỉnh số dư", "Chưa lưu được điều chỉnh. Hãy kiểm tra số dư và thử lại.")
+                }
+            }
+        }
+        "adjustmentDetails" -> entriesById[selectedId]?.let { entry ->
+            AdjustmentDetailsSheet(entry, ledger.wallets.find { it.id == entry.walletId }, ::closeEntry)
+        }
         "plan" -> PlanDialog(plan, dismiss) { value, release ->
             model.updatePlan(value) { ok -> release(); notify(ok, "Đã cập nhật kế hoạch") }
         }
@@ -351,8 +412,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 model.saveBill(bill) { ok -> release(); notify(ok, "Đã lưu hóa đơn") }
             }
         }
-        "billPay" -> if (selectedBill != null && selectedBill.paidEntryId == null && ledger.wallets.isNotEmpty()) {
-            BillPaymentSheet(selectedBill, ledger.wallets, dismiss) { walletId, amount, day, release ->
+        "billPay" -> if (selectedBill != null && selectedBill.paidEntryId == null && activeWallets.isNotEmpty()) {
+            BillPaymentSheet(selectedBill, activeWallets, dismiss) { walletId, amount, day, release ->
                 model.markBillPaid(selectedBill, walletId, amount, day) { ok -> release(); notify(ok, "Đã ghi thanh toán") }
             }
         }
@@ -382,7 +443,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             listState.requestScrollToItem(0)
             dismiss()
         }
-        "quickExpense" -> if (ledger.wallets.isNotEmpty()) QuickExpenseDialog(ledger.wallets, { dialog = "entry" }) { entries, release ->
+        "quickExpense" -> if (activeWallets.isNotEmpty()) QuickExpenseDialog(activeWallets, { dialog = "entry" }) { entries, release ->
             model.saveExpenses(entries) { ok ->
                 release()
                 if (ok) closeEntry()
@@ -390,14 +451,15 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
         "entry" -> {
-            val entry = ledger.entries.find { it.id == selectedId }
-            if (ledger.wallets.isNotEmpty() && (selectedId == null || entry != null)) {
+            val entry = entriesById[selectedId]
+            val availableWallets = activeWallets + archivedWallets.filter { it.id == entry?.walletId || it.id == entry?.targetId }
+            if (availableWallets.isNotEmpty() && (selectedId == null || entry != null)) {
                 when (val receipt = receiptImport) {
                     is ReceiptImport.Issue -> FinanceSheet(onDismissRequest = model::clearReceipt, title = { Text("Chưa đọc được ảnh") },
                         text = { Text(receipt.message) },
                         dismissButton = { TextButton(onClick = model::clearReceipt) { Text("Quay lại") } },
                         confirmButton = { Button(onClick = { model.clearReceipt(); pickReceipt() }) { Text("Chọn ảnh khác") } })
-                    is ReceiptImport.Ready -> EntryDialog(ledger.wallets, null, model::clearReceipt, receipt = receipt.draft,
+                    is ReceiptImport.Ready -> EntryDialog(activeWallets, null, model::clearReceipt, receipt = receipt.draft,
                         save = { value, release ->
                             model.save(value) { ok ->
                                 release()
@@ -409,7 +471,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         is VietQrImport.Issue -> FinanceSheet(onDismissRequest = model::clearVietQr, title = { Text("Chưa nhập được VietQR") },
                             text = { Text(result.message) }, dismissButton = { TextButton(onClick = model::clearVietQr) { Text("Quay lại") } },
                             confirmButton = { Button(onClick = { model.clearVietQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
-                        is VietQrImport.Ready -> EntryDialog(ledger.wallets, null, model::clearVietQr, qr = result.qr,
+                        is VietQrImport.Ready -> EntryDialog(activeWallets, null, model::clearVietQr, qr = result.qr,
                             save = { value, release ->
                                 model.save(value) { ok ->
                                     release()
@@ -423,7 +485,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             val inputOptions: (@Composable () -> Unit)? = if (entry == null) ({
                                 EntryInputActions({ dialog = "quickExpense" }, pickVietQr, pickReceipt, readingQr, readingReceipt)
                             }) else null
-                            EntryDialog(ledger.wallets, entry, ::closeEntry, inputOptions = inputOptions, reading = readingQr || readingReceipt,
+                            EntryDialog(availableWallets, entry, ::closeEntry, inputOptions = inputOptions, reading = readingQr || readingReceipt,
                                 billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
                                 save = { value, release ->
                                     model.save(value) { ok ->
@@ -698,7 +760,13 @@ internal fun SettingsPanel(icon: ImageVector, title: String, detail: String, con
 private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
     val source = wallets.find { it.id == entry.walletId }?.name.orEmpty()
     val target = wallets.find { it.id == entry.targetId }?.name.orEmpty()
-    val signed = when (entry.type) { EntryType.EXPENSE -> "−"; EntryType.INCOME -> "+"; EntryType.TRANSFER -> "" }
+    val signed = when (entry.type) {
+        EntryType.EXPENSE -> "−"
+        EntryType.INCOME -> "+"
+        EntryType.TRANSFER -> ""
+        EntryType.ADJUSTMENT -> if (entry.amount < 0) "−" else "+"
+    }
+    val formattedAmount = signed + money(kotlin.math.abs(entry.amount))
     val detail = when (entry.type) {
         EntryType.TRANSFER -> "$source → $target"
         else -> "${entry.type.label} · $source"
@@ -711,19 +779,22 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
         EntryType.INCOME -> Icons.Default.KeyboardArrowUp
         EntryType.EXPENSE -> Icons.Default.KeyboardArrowDown
         EntryType.TRANSFER -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+        EntryType.ADJUSTMENT -> if (entry.amount < 0) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp
     }
     val title = entry.note.ifEmpty { entry.category.ifEmpty { entry.type.label } }
     FinanceCard {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Sửa giao dịch", onClick = edit).padding(13.dp),
+        Row(Modifier.fillMaxWidth().clickable(
+            onClickLabel = if (entry.type == EntryType.ADJUSTMENT) "Xem điều chỉnh" else "Sửa giao dịch", onClick = edit
+        ).padding(13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FinanceSymbol(symbol, colors.secondaryContainer, colors.onSecondaryContainer)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (LocalDensity.current.fontScale > 1.3f) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text("$signed${money(entry.amount)}", style = MaterialTheme.typography.titleMedium, color = amountTint)
+                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint)
                 } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text("$signed${money(entry.amount)}", style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End)
+                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End)
                 }
                 Text("$detail · ${dateText(entry.day)}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
             }

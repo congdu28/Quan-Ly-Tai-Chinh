@@ -25,6 +25,7 @@ v1.6 thêm **Hóa đơn** trên Tổng quan. Có thể đặt hóa đơn một l
 ## Các cải tiến sau v1.6
 
 - **Cài đặt → Sao lưu và xuất dữ liệu** lưu ví, giao dịch, hóa đơn, kế hoạch và ngân sách vào tệp JSON. Khi khôi phục, app kiểm tra tệp và hỏi trước khi thay thế dữ liệu. Tệp CSV dùng để xem lịch sử giao dịch trong bảng tính.
+- **Ví → Chạm vào tên ví** để đổi tên, xem lịch sử hoặc nhập số dư thực tế. App ghi chênh lệch thành một dòng điều chỉnh có lý do trong Lịch sử và giữ riêng các khoản thu chi. Ví có số dư bằng 0 có thể cất và dùng lại. Nếu sửa hoặc xóa giao dịch cũ làm số dư của ví đã cất thay đổi, ví sẽ xuất hiện lại.
 - **Tổng quan → Ngân sách tháng** đặt giới hạn lặp lại hằng tháng theo danh mục chi. Chạm vào danh mục để mở danh sách khoản chi được tính vào ngân sách tháng này. **Xem tổng kết tháng** hiển thị các danh mục chi nhiều nhất và so sánh với cùng số ngày đã qua của tháng trước.
 - **Lịch sử** tìm theo ghi chú có dấu hoặc không dấu, kết hợp với bộ lọc ví, loại, danh mục và ngày. **Nói hoặc gõ khoản chi** cho chọn ví riêng từng dòng trước khi lưu.
 - **Ghi giao dịch → Đọc ảnh hóa đơn hoặc chuyển khoản** dùng ML Kit trên thiết bị để gợi ý số tiền, ngày và ghi chú. Kiểm tra lại các trường và chọn ví trước khi lưu.

@@ -28,14 +28,14 @@ internal suspend fun FinanceDatabase.replaceFinance(backup: FinanceSnapshot) = w
 
 internal object FinanceBackup {
     private const val FORMAT = "quan-ly-tai-chinh"
-    private const val VERSION = 1
+    private const val VERSION = 2
     private const val MAX_CHARS = 32 * 1024 * 1024
 
     fun encode(data: FinanceSnapshot): String = JSONObject()
         .put("format", FORMAT)
         .put("version", VERSION)
         .put("wallets", JSONArray(data.ledger.wallets.map {
-            JSONObject().put("id", it.id).put("name", it.name).put("opening", it.opening)
+            JSONObject().put("id", it.id).put("name", it.name).put("opening", it.opening).put("archived", it.archived)
         }))
         .put("entries", JSONArray(data.ledger.entries.map {
             JSONObject().put("id", it.id).put("type", it.type.name).put("amount", it.amount)
@@ -70,9 +70,10 @@ internal object FinanceBackup {
         require(source.length <= MAX_CHARS)
         val tokener = JSONTokener(source)
         val root = tokener.nextValue() as JSONObject
-        require(tokener.nextClean() == '\u0000' && root.getString("format") == FORMAT && root.integer("version") == VERSION.toLong())
+        val version = root.integer("version")
+        require(tokener.nextClean() == '\u0000' && root.getString("format") == FORMAT && version in 1..VERSION.toLong())
         val wallets = root.objects("wallets") {
-            Wallet(integer("id"), getString("name"), integer("opening")).also {
+            Wallet(integer("id"), getString("name"), integer("opening"), archived = version >= 2 && getBoolean("archived")).also {
                 require(it.id > 0 && it.name.isNotBlank() && it.opening in 0..MAX_AMOUNT)
             }
         }
@@ -81,7 +82,10 @@ internal object FinanceBackup {
         val entries = root.objects("entries") {
             Entry(integer("id"), EntryType.valueOf(getString("type")), integer("amount"), integer("walletId"),
                 optionalInteger("targetId"), getString("category"), getString("note"), integer("day")).also {
-                require(it.id > 0 && it.amount in 1..MAX_AMOUNT && it.walletId in walletIds)
+                require(it.id > 0 && it.walletId in walletIds)
+                if (it.type == EntryType.ADJUSTMENT) {
+                    require(version >= 2 && it.amount in -MAX_AMOUNT..MAX_AMOUNT && it.amount != 0L && it.note.isNotBlank())
+                } else require(it.amount in 1..MAX_AMOUNT)
                 require(if (it.type == EntryType.TRANSFER) it.targetId in walletIds && it.targetId != it.walletId else it.targetId == null)
                 LocalDate.ofEpochDay(it.day)
             }
@@ -113,7 +117,9 @@ internal object FinanceBackup {
             }
         }
         require(budgets.distinctBy(CategoryBudget::category).size == budgets.size)
-        return FinanceSnapshot(Ledger(wallets.sortedBy(Wallet::id), entries.sortedWith(compareByDescending<Entry> { it.day }.thenByDescending { it.id })),
+        val ledger = Ledger(wallets.sortedBy(Wallet::id), entries.sortedWith(compareByDescending<Entry> { it.day }.thenByDescending { it.id }))
+        require(ledger.wallets.none { it.archived && ledger.balances[it.id] != 0L })
+        return FinanceSnapshot(ledger,
             bills.sortedWith(compareBy<Bill> { it.dueDay }.thenBy { it.id }), plan, budgets.sortedBy(CategoryBudget::category))
     }
 
@@ -132,11 +138,12 @@ internal object FinanceBackup {
 
 internal fun Ledger.writeCsv(writer: Writer) {
     val walletNames = wallets.associate { it.id to it.name }
-    fun row(values: List<String>) {
-        writer.write(values.joinToString(",") { cell ->
-            val prefix = if (cell.firstOrNull() in listOf('\t', '\r', '\n') || cell.trimStart().firstOrNull() in listOf('=', '+', '-', '@')) "'" else ""
+    fun row(values: List<String>, amountColumn: Int? = null) {
+        writer.write(values.mapIndexed { index, cell ->
+            val prefix = if (index != amountColumn &&
+                (cell.firstOrNull() in listOf('\t', '\r', '\n') || cell.trimStart().firstOrNull() in listOf('=', '+', '-', '@'))) "'" else ""
             "\"$prefix${cell.replace("\"", "\"\"")}\""
-        })
+        }.joinToString(","))
         writer.write("\r\n")
     }
 
@@ -144,6 +151,6 @@ internal fun Ledger.writeCsv(writer: Writer) {
     row(listOf("Ngày", "Loại", "Số tiền (VND)", "Ví", "Ví nhận", "Danh mục", "Ghi chú"))
     entries.forEach {
         row(listOf(LocalDate.ofEpochDay(it.day).toString(), it.type.label, it.amount.toString(), walletNames[it.walletId].orEmpty(),
-            walletNames[it.targetId].orEmpty(), it.category, it.note))
+            walletNames[it.targetId].orEmpty(), it.category, it.note), amountColumn = 2)
     }
 }

@@ -31,19 +31,21 @@ import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 
 @Composable
-fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
+fun WalletDialog(dismiss: () -> Unit, wallet: Wallet? = null, save: (String, Long, () -> Unit) -> Unit) {
+    var name by rememberSaveable(wallet?.id) { mutableStateOf(wallet?.name.orEmpty()) }
     var opening by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val amount = if (opening.isEmpty()) 0 else opening.toLongOrNull()
     FinanceSheet(
         allowDismiss = !busy,
-        onDismissRequest = { if (!busy) dismiss() }, title = { Text("Thêm ví") },
+        onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (wallet == null) "Thêm ví" else "Đổi tên ví") },
         text = {
             DialogFields {
                 FinanceField(name, { name = it.take(45) }, "Tên ví", Modifier.testTag("wallet-name"), placeholder = { Text("Ví dụ: Tiền mặt") })
-                AmountField(opening, { opening = it }, "Số dư ban đầu", Modifier.testTag("wallet-opening"))
-                Text("Để trống số dư nếu bắt đầu từ 0 ₫.", style = MaterialTheme.typography.bodySmall)
+                if (wallet == null) {
+                    AmountField(opening, { opening = it }, "Số dư ban đầu", Modifier.testTag("wallet-opening"))
+                    Text("Để trống số dư nếu bắt đầu từ 0 ₫.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
@@ -136,10 +138,10 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                 AmountField(amountText, { amountText = it }, "Số tiền", Modifier.testTag("entry-amount"))
                 if (type == EntryType.EXPENSE) inputOptions?.invoke()
                 if (transfer) Text("Số tiền chuyển chỉ làm thay đổi số dư của hai ví.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, Wallet::name) { walletId = it.id }
+                Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, ::walletLabel) { walletId = it.id }
                 if (transfer) {
                     if (activeTarget == null) Text("Tạo thêm một ví để chuyển tiền giữa các ví.")
-                    else Choice("Ví nhận", activeTarget, targets, Wallet::name) { targetId = it.id }
+                    else Choice("Ví nhận", activeTarget, targets, ::walletLabel) { targetId = it.id }
                 } else {
                     Choice("Danh mục", category, type.categories, { it }) { category = it }
                 }

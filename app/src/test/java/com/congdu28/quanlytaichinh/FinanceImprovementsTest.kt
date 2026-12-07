@@ -28,8 +28,38 @@ class FinanceImprovementsTest {
         broken.getJSONArray("bills").getJSONObject(0).put("paidEntryId", 501)
         assertThrows(IllegalArgumentException::class.java) { FinanceBackup.decode(broken.toString()) }
         assertThrows(IllegalArgumentException::class.java) { FinanceBackup.decode(encoded + "{}") }
-        broken.put("version", 2)
+        broken.getJSONArray("bills").getJSONObject(0).put("paidEntryId", payment.id)
+        broken.put("version", 3)
         assertThrows(IllegalArgumentException::class.java) { FinanceBackup.decode(broken.toString()) }
+    }
+
+    @Test fun backupSupportsArchivedWalletsAndReadsOlderFiles() {
+        val adjustment = Entry(1, EntryType.ADJUSTMENT, -1_000_000, wallet.id, note = "Đối soát cuối ngày", day = day)
+        val current = FinanceSnapshot(Ledger(listOf(wallet.copy(archived = true)), listOf(adjustment)))
+        assertEquals(current, FinanceBackup.decode(FinanceBackup.encode(current)))
+
+        val earlier = FinanceSnapshot(Ledger(listOf(wallet), emptyList()))
+        val legacyFile = JSONObject(FinanceBackup.encode(earlier)).put("version", 1)
+        legacyFile.getJSONArray("wallets").getJSONObject(0).remove("archived")
+        assertEquals(earlier, FinanceBackup.decode(legacyFile.toString()))
+
+        val corrupt = JSONObject(FinanceBackup.encode(current))
+        corrupt.getJSONArray("entries").getJSONObject(0).put("amount", -950_000)
+        assertThrows(IllegalArgumentException::class.java) { FinanceBackup.decode(corrupt.toString()) }
+    }
+
+    @Test fun adjustmentChangesTheBalanceAndExportsAsANumericAmount() {
+        val adjustment = Entry(type = EntryType.ADJUSTMENT, amount = -125_000, walletId = wallet.id, day = day)
+        val ledger = Ledger(listOf(wallet), listOf(adjustment))
+        assertEquals(875_000L, ledger.total)
+        assertEquals(0L, ledger.monthTotal(EntryType.EXPENSE, today))
+        assertEquals(0L, ledger.monthTotal(EntryType.INCOME, today))
+        assertTrue(ledger.monthlySpending(today).isEmpty())
+        val csv = StringWriter()
+        ledger.writeCsv(csv)
+        assertTrue(csv.toString().contains("\"Điều chỉnh số dư\",\"-125000\""))
+        assertEquals(-125_000L, walletDifference(1_000_000, 875_000))
+        assertEquals(null, walletDifference(MAX_AMOUNT, -MAX_AMOUNT))
     }
 
     @Test fun csvEscapesVietnameseTextAndSuppressesSpreadsheetFormulas() {
