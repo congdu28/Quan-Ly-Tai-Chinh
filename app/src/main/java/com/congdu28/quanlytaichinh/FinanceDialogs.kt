@@ -1,5 +1,6 @@
 package com.congdu28.quanlytaichinh
 
+import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -27,6 +29,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import java.util.Locale
 
 @Composable
 fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) {
@@ -203,35 +206,51 @@ internal fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) 
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DateField(label: String, value: Long?, earliest: Long? = null, latest: Long? = null, change: (Long) -> Unit) {
     var selecting by rememberSaveable { mutableStateOf(false) }
     FieldSelector(label, value?.let(::dateText) ?: "Chọn ngày", Icons.Default.DateRange) { selecting = true }
     if (selecting) {
         val initial = (value ?: LocalDate.now().toEpochDay()).coerceIn(earliest ?: Long.MIN_VALUE, latest ?: Long.MAX_VALUE)
-        val year = LocalDate.ofEpochDay(initial).year
-        val dates = remember(earliest, latest) {
-            object : SelectableDates {
-                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                    val day = Math.floorDiv(utcTimeMillis, MillisPerDay)
-                    return day in (earliest ?: Long.MIN_VALUE)..(latest ?: Long.MAX_VALUE)
-                }
+        val context = LocalContext.current
+        val configuration = LocalConfiguration.current
+        val vietnamese = remember(configuration) { Configuration(configuration).apply { setLocale(Locale.forLanguageTag("vi-VN")) } }
+        val dateContext = remember(context, vietnamese) { context.createConfigurationContext(vietnamese) }
+        CompositionLocalProvider(LocalConfiguration provides vietnamese, LocalContext provides dateContext) {
+            SelectDateSheet(label, initial, earliest, latest, { selecting = false }, change)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SelectDateSheet(label: String, initial: Long, earliest: Long?, latest: Long?, dismiss: () -> Unit, change: (Long) -> Unit) {
+    val year = LocalDate.ofEpochDay(initial).year
+    val dates = remember(earliest, latest) {
+        object : SelectableDates {
+            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                val day = Math.floorDiv(utcTimeMillis, MillisPerDay)
+                return day in (earliest ?: Long.MIN_VALUE)..(latest ?: Long.MAX_VALUE)
             }
         }
-        val preferInput = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.3f
-        val state = rememberDatePickerState(initialSelectedDateMillis = initial * MillisPerDay,
-            yearRange = minOf(year, 1900)..maxOf(year, 2100), selectableDates = dates,
-            initialDisplayMode = if (preferInput) DisplayMode.Input else DisplayMode.Picker)
-        FinanceSheet(onDismissRequest = { selecting = false }, title = { Text(label) },
-            text = { DialogFields { DatePicker(state, title = null, headline = null) } },
-            confirmButton = {
-                Button(enabled = state.selectedDateMillis != null, onClick = {
-                    state.selectedDateMillis?.let { change(Math.floorDiv(it, MillisPerDay)) }
-                    selecting = false
-                }) { Text("Chọn ngày") }
-            }, dismissButton = { TextButton(onClick = { selecting = false }) { Text("Hủy") } })
     }
+    val preferInput = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.3f
+    val state = rememberDatePickerState(initialSelectedDateMillis = initial * MillisPerDay,
+        yearRange = minOf(year, 1900)..maxOf(year, 2100), selectableDates = dates,
+        initialDisplayMode = if (preferInput) DisplayMode.Input else DisplayMode.Picker)
+    FinanceSheet(onDismissRequest = dismiss, title = { Text(label) },
+        text = {
+            DialogFields {
+                DatePicker(state, modifier = Modifier.clip(RoundedCornerShape(18.dp)), title = null, headline = null,
+                    colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
+            }
+        },
+        confirmButton = {
+            Button(enabled = state.selectedDateMillis != null, onClick = {
+                state.selectedDateMillis?.let { change(Math.floorDiv(it, MillisPerDay)) }
+                dismiss()
+            }) { Text("Chọn ngày") }
+        }, dismissButton = { TextButton(onClick = dismiss) { Text("Hủy") } })
 }
 
 private const val MillisPerDay = 86_400_000L
