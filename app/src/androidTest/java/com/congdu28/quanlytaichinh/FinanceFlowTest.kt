@@ -33,13 +33,28 @@ class FinanceFlowTest {
         rule.onNodeWithText("Lịch sử").performClick()
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
 
-        rule.onNodeWithText("Nói hoặc gõ khoản chi").performClick()
+        rule.onNodeWithText("Ghi giao dịch").performClick()
+        rule.onNodeWithTag("entry-amount").performTextInput("10000")
+        rule.onNodeWithText("Nói hoặc gõ khoản chi").performScrollTo().performClick()
+        rule.onNodeWithText("Quay về nhập tay").performClick()
+        rule.onNodeWithTag("entry-amount").assertTextContains("10000")
+        rule.onNodeWithText("Nói hoặc gõ khoản chi").performScrollTo().performClick()
         rule.onNodeWithTag("quick-expense-input").performTextInput("Cơm 45k, gửi xe 10k")
         rule.onNodeWithText("Xem bản nháp").performClick()
         rule.onNodeWithText("Lưu 2 khoản chi").performClick()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("3 giao dịch").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−10.000 ₫"))
         rule.onNodeWithText("−10.000 ₫").assertIsDisplayed()
+
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
+        rule.onNodeWithText("Bộ lọc").performClick()
+        rule.onNodeWithText("Tất cả loại").performClick()
+        rule.onNodeWithText("Khoản thu").performClick()
+        capture("filter")
+        rule.onNodeWithText("Áp dụng").performClick()
+        rule.onNodeWithText("0/3 giao dịch").assertIsDisplayed()
+        rule.onNodeWithText("Không có giao dịch phù hợp").assertIsDisplayed()
+        rule.onNodeWithText("Bỏ lọc").performClick()
 
         rule.activityRule.scenario.recreate()
         rule.onNodeWithTag("finance-page").performScrollToIndex(0)
@@ -63,7 +78,14 @@ class FinanceFlowTest {
         rule.onNodeWithTag("finance-page").performScrollToIndex(0)
         // Capture after the wallet and all three fixture transactions are displayed.
         rule.onNodeWithTag("available-balance").assertTextEquals("390.000 ₫").assertIsDisplayed()
+        rule.onNodeWithTag("balance-title").assertTextEquals("Tổng số dư")
         capture("home")
+        rule.onNodeWithText("Lập kế hoạch").performClick()
+        rule.onNodeWithTag("plan-reserve").performTextInput("600000")
+        rule.onNodeWithText("Lưu kế hoạch").performClick()
+        rule.onNodeWithTag("balance-title").assertTextEquals("Thiếu")
+        rule.onNodeWithTag("available-balance").assertTextEquals("210.000 ₫").assertIsDisplayed()
+        capture("shortfall")
     }
 
     private fun capture(screen: String) {

@@ -60,12 +60,13 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
     var payday by rememberSaveable { mutableStateOf(plan.payday) }
     var reserve by rememberSaveable { mutableStateOf(plan.reserve.takeIf { it > 0 }?.toString().orEmpty()) }
     val today = LocalDate.now().toEpochDay()
-    FinanceSheet(onDismissRequest = dismiss, title = { Text("Kế hoạch đến kỳ lương") },
+    FinanceSheet(onDismissRequest = dismiss, title = { Text("Kỳ lương và tiền để dành") },
         text = {
             DialogFields {
-                DateField("Ngày nhận lương", payday, earliest = today) { payday = it }
-                AmountField(reserve, { reserve = it }, "Số tiền cần để dành")
-                Text("Nhập tổng tiền cần giữ cho hóa đơn hoặc tiết kiệm. App trừ số này khỏi số dư để tính tiền có thể chi.")
+                DateField("Ngày nhận lương (tùy chọn)", payday, earliest = today) { payday = it }
+                AmountField(reserve, { reserve = it }, "Số tiền cần để dành", Modifier.testTag("plan-reserve"))
+                Text("Nhập tổng tiền bạn muốn giữ lại. Tổng quan sẽ trừ khoản này khỏi số dư.")
+                if (payday?.let { it < today } == true) Text("Kỳ lương đã qua. Chọn ngày mới hoặc bỏ ngày để chỉ giữ khoản để dành.")
                 if (payday != null) TextButton(onClick = { payday = null }) { Text("Bỏ ngày đã chọn") }
             }
         },
@@ -79,7 +80,8 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
 
 @Composable
 internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
-                         qr: VietQr? = null, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
+                         qr: VietQr? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
+                         save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
     var type by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: EntryType.EXPENSE) }
     var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount)?.toString().orEmpty()) }
     var walletId by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.walletId ?: wallets.first().id) }
@@ -105,12 +107,14 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                         }
                     }
                 } else {
-                    EntryTypeSelector(type) {
+                    EntryTypeSelector(type, enabled = !reading) {
                         type = it
                         category = it.categories.firstOrNull().orEmpty()
                     }
                 }
                 AmountField(amountText, { amountText = it }, "Số tiền", Modifier.testTag("entry-amount"))
+                if (type == EntryType.EXPENSE) inputOptions?.invoke()
+                if (transfer) Text("Số tiền chuyển chỉ làm thay đổi số dư của hai ví.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, Wallet::name) { walletId = it.id }
                 if (transfer) {
                     if (activeTarget == null) Text("Tạo thêm một ví để chuyển tiền giữa các ví.")
@@ -126,13 +130,13 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
             }
         },
         confirmButton = {
-            Button(enabled = valid && !busy, onClick = {
+            Button(enabled = valid && !busy && !reading, onClick = {
                 busy = true
                 save(Entry(entry?.id ?: 0, type, requireNotNull(amount), walletId,
                     if (transfer) activeTarget?.id else null, category, note.trim(), day)) { busy = false }
             }) { Text("Lưu giao dịch") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Hủy") } })
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(if (qr == null) "Hủy" else "Quay lại") } })
 }
 
 @Composable
@@ -167,7 +171,7 @@ internal fun FinanceField(value: String, change: (String) -> Unit, label: String
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun EntryTypeSelector(current: EntryType, select: (EntryType) -> Unit) {
+private fun EntryTypeSelector(current: EntryType, enabled: Boolean, select: (EntryType) -> Unit) {
     val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Loại giao dịch", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
@@ -177,7 +181,7 @@ private fun EntryTypeSelector(current: EntryType, select: (EntryType) -> Unit) {
                 listOf(EntryType.EXPENSE to "Chi", EntryType.INCOME to "Thu", EntryType.TRANSFER to "Chuyển ví").forEach { (type, label) ->
                     val selected = current == type
                     Surface(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                        .selectable(selected, role = Role.Tab, onClick = { select(type) }), shape = CircleShape,
+                        .selectable(selected, enabled = enabled, role = Role.Tab, onClick = { select(type) }), shape = CircleShape,
                         color = if (selected) colors.primaryContainer else colors.surfaceVariant) {
                         Box(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
                             Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)

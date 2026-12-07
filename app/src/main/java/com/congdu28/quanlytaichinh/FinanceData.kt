@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import kotlinx.coroutines.Job
 
 enum class EntryType(val label: String, val categories: List<String>) {
     EXPENSE("Khoản chi", listOf("Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Khác")),
@@ -68,6 +69,12 @@ abstract class FinanceDatabase : RoomDatabase() {
 
 data class BalancePlan(val payday: Long? = null, val reserve: Long = 0)
 
+internal enum class SpendingKind(val title: String) {
+    TOTAL("Tổng số dư"), AFTER_RESERVE("Còn sau khi để dành"), UNTIL_PAYDAY("Có thể chi đến kỳ lương"), SHORTFALL("Thiếu")
+}
+
+internal data class SpendingSummary(val kind: SpendingKind, val amount: Long, val paydayExpired: Boolean)
+
 data class Ledger(val wallets: List<Wallet> = emptyList(), val entries: List<Entry> = emptyList()) {
     val balances: Map<Long, Long> = wallets.associate { it.id to it.opening }.toMutableMap().apply {
         for (entry in this@Ledger.entries) {
@@ -84,6 +91,20 @@ data class Ledger(val wallets: List<Wallet> = emptyList(), val entries: List<Ent
         return entries.filter { it.type == type && it.day in start..today.toEpochDay() }.sumOf { it.amount }
     }
     fun available(plan: BalancePlan): Long = total - plan.reserve
+
+    internal fun spendingSummary(plan: BalancePlan, today: LocalDate): SpendingSummary {
+        val currentDay = today.toEpochDay()
+        val paydayActive = plan.payday?.let { it >= currentDay } ?: false
+        val paydayExpired = plan.payday?.let { it < currentDay } ?: false
+        val remaining = available(plan)
+        val kind = when {
+            remaining < 0 && (paydayActive || plan.reserve > 0) -> SpendingKind.SHORTFALL
+            paydayActive -> SpendingKind.UNTIL_PAYDAY
+            plan.reserve > 0 -> SpendingKind.AFTER_RESERVE
+            else -> SpendingKind.TOTAL
+        }
+        return SpendingSummary(kind, if (kind == SpendingKind.SHORTFALL) -remaining else remaining, paydayExpired)
+    }
 }
 
 const val MAX_AMOUNT = 999_999_999_999L
@@ -100,12 +121,19 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     ))
     val lockEnabled = MutableStateFlow(preferences.getBoolean("biometric", false))
     internal val vietQrImport = MutableStateFlow<VietQrImport>(VietQrImport.Idle)
+    private var qrScan: Job? = null
 
     internal fun scanVietQrPhoto(photo: android.net.Uri) {
+        qrScan?.cancel()
         vietQrImport.value = VietQrImport.Reading
-        viewModelScope.launch {
+        qrScan = viewModelScope.launch {
             vietQrImport.value = scanVietQr(getApplication(), photo)
         }
+    }
+
+    internal fun clearVietQr() {
+        qrScan?.cancel()
+        vietQrImport.value = VietQrImport.Idle
     }
 
     fun addWallet(name: String, opening: Long, complete: (Boolean) -> Unit) =

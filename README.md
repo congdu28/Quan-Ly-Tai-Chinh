@@ -18,7 +18,22 @@ Từ v1.3, mở **Cài đặt → Cập nhật ứng dụng** để kiểm tra b
 
 v1.4 thiết kế lại giao diện theo phong cách kính mờ, gồm thanh điều hướng nổi, thẻ số dư rõ hơn, phím ghi nhanh và các biểu mẫu mở từ dưới màn hình. Giao diện sáng và tối theo cài đặt điện thoại.
 
+v1.5 gom nhập tay, giọng nói và VietQR vào **Ghi giao dịch**. Trên Tổng quan, app giải thích khoản để dành và hiển thị **Thiếu** khi số cần giữ lớn hơn số dư. Lịch sử có bộ lọc theo ví, loại giao dịch và khoảng ngày.
+
 Khi thiết kế màn hình tiếp theo, dùng màu, kiểu chữ và bo góc từ `FinanceTheme`. Dùng lớp trong mờ cho điều hướng và nút nổi, dùng thẻ nền rõ cho số liệu. Các biểu mẫu dùng `FinanceField` và `FinanceSheet` để giữ cùng cách nhập và xác nhận, với vùng chạm tối thiểu 48 dp cho thao tác chính.
+
+## Lộ trình đề xuất sau v1.4
+
+Ưu tiên để người dùng ghi đúng giao dịch và hiểu số dư trước khi thêm nghiệp vụ mới.
+
+| Phiên bản | Nội dung | Điều kiện phát hành |
+| --- | --- | --- |
+| v1.5 | Làm rõ số dư, tiền để dành và tiền có thể chi. Dùng **Ghi giao dịch** làm lối vào chung, mở nhập tay trước, đặt giọng nói và VietQR ngay trên cùng màn hình. Thêm bộ lọc lịch sử theo ví, loại giao dịch và ngày. | Người dùng mới tạo ví, ghi khoản chi và tìm lại giao dịch. Kiểm thử số tiền khi chưa đặt kỳ lương, kỳ lương đã qua và khoản để dành vượt số dư. Cài đè từ v1.4 trên máy thật, kiểm tra ví và giao dịch cũ. |
+| v1.6 | Thêm hóa đơn đến hạn, khoản định kỳ và nhắc thanh toán. Tách số cần giữ cho hóa đơn khỏi số tiền để dành. Khi ghi thanh toán, liên kết hóa đơn với giao dịch. | Một lần thanh toán chỉ tạo một khoản chi và giải phóng đúng số tiền đã giữ cho hóa đơn. Kiểm thử quá hạn, đổi ngày và thao tác thanh toán lặp. |
+| v1.7 | Đổi tên, cất ví đã về 0 và điều chỉnh chênh lệch số dư có dấu vết. Thêm sao lưu, khôi phục và xuất CSV. | Kiểm thử khôi phục trên một thiết bị khác và đối chiếu số dư, lịch sử, kế hoạch. Thử tệp lỗi và nhập lại cùng một bản sao. |
+| v1.8 | Thêm ứng hộ, chia tiền nhóm và theo dõi khoản đã trả hoặc còn chờ hoàn. | Với khoản ứng 900.000 ₫ chia ba, ví giảm 900.000 ₫, chi cá nhân là 300.000 ₫ và còn 600.000 ₫ chờ hoàn. Kiểm thử hoàn tiền từng phần. |
+
+Ở v1.5, dùng **Tổng số dư** khi chưa lập kế hoạch, **Còn sau khi để dành** nếu đã giữ tiền nhưng chưa chọn kỳ lương, và **Có thể chi đến kỳ lương** khi ngày còn hiệu lực. Khi kỳ lương đã qua, giữ khoản tiền để dành và cho người dùng chọn ngày mới. Nếu số cần giữ vượt số dư, hiển thị **Thiếu** cùng số tiền chênh lệch. Giải thích các thành phần ngay trên thẻ Tổng quan.
 
 ## Quy trình phát triển và kiểm thử
 
@@ -42,6 +57,7 @@ Khi thiết kế màn hình tiếp theo, dùng màu, kiểu chữ và bo góc t�
 | `v1.2` | `1.2` | 3 | `Quan-Ly-Tai-Chinh-v1.2.apk` |
 | `v1.3` | `1.3` | 4 | `Quan-Ly-Tai-Chinh-v1.3.apk` |
 | `v1.4` | `1.4` | 5 | `Quan-Ly-Tai-Chinh-v1.4.apk` |
+| `v1.5` | `1.5` | 6 | `Quan-Ly-Tai-Chinh-v1.5.apk` |
 
 Tăng `versionCode` ở mỗi lần phát hành, kể cả bản vá, chẳng hạn `v1.1.1`. Để cài đè giữ dữ liệu, dùng cùng `applicationId` và cùng khóa ký kể từ bản đầu. Lưu khóa ký và mật khẩu bên ngoài Git và sao lưu keystore ở nơi an toàn.
 

@@ -5,6 +5,31 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LedgerTest {
+    @Test fun summarySeparatesUnplannedBalanceFromMoneyReservedForLater() {
+        val today = LocalDate.of(2026, 12, 7)
+        val ledger = Ledger(wallets = listOf(Wallet(id = 1, name = "Tiền mặt", opening = 500_000)))
+        assertEquals(SpendingSummary(SpendingKind.TOTAL, 500_000, false), ledger.spendingSummary(BalancePlan(), today))
+        assertEquals(SpendingSummary(SpendingKind.AFTER_RESERVE, 400_000, false), ledger.spendingSummary(BalancePlan(reserve = 100_000), today))
+    }
+
+    @Test fun paydayIsInclusiveAndAnExpiredPlanPreservesItsReserve() {
+        val today = LocalDate.of(2026, 12, 7)
+        val ledger = Ledger(wallets = listOf(Wallet(id = 1, name = "Tiền mặt", opening = 500_000)))
+        val plan = BalancePlan(today.toEpochDay(), 100_000)
+        assertEquals(SpendingSummary(SpendingKind.UNTIL_PAYDAY, 400_000, false), ledger.spendingSummary(plan, today))
+        assertEquals(SpendingSummary(SpendingKind.AFTER_RESERVE, 400_000, true), ledger.spendingSummary(plan, today.plusDays(1)))
+        assertEquals(SpendingSummary(SpendingKind.TOTAL, 500_000, true), ledger.spendingSummary(plan.copy(reserve = 0), today.plusDays(1)))
+    }
+
+    @Test fun shortfallShowsThePositiveGapWhileAnUnplannedNegativeBalanceStaysSigned() {
+        val today = LocalDate.of(2026, 12, 7)
+        val ledger = Ledger(wallets = listOf(Wallet(id = 1, name = "Tiền mặt", opening = 100_000)))
+        assertEquals(SpendingSummary(SpendingKind.SHORTFALL, 200_000, false), ledger.spendingSummary(BalancePlan(reserve = 300_000), today))
+        assertEquals(SpendingSummary(SpendingKind.AFTER_RESERVE, 0, false), ledger.spendingSummary(BalancePlan(reserve = 100_000), today))
+        val debt = ledger.copy(entries = listOf(Entry(type = EntryType.EXPENSE, amount = 110_000, walletId = 1)))
+        assertEquals(SpendingSummary(SpendingKind.TOTAL, -10_000, false), debt.spendingSummary(BalancePlan(), today))
+    }
+
     private val today = LocalDate.of(2026, 12, 7)
     private val wallets = listOf(Wallet(1, "Tiền mặt", 800_000), Wallet(2, "Ngân hàng", 1_000_000))
 

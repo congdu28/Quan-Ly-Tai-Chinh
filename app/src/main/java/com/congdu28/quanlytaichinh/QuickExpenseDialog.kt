@@ -91,7 +91,7 @@ internal fun QuickExpenseDialog(
         },
         dismissButton = {
             TextButton(enabled = !busy, onClick = { if (reviewing) drafts = emptyList() else dismiss() }) {
-                Text(if (reviewing) "Sửa câu" else "Hủy")
+                Text(if (reviewing) "Sửa câu" else "Quay về nhập tay")
             }
         }
     )
