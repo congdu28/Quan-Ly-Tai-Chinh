@@ -3,6 +3,7 @@ package com.congdu28.quanlytaichinh
 import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.time.LocalDate
@@ -88,7 +89,8 @@ class FinanceFlowTest {
         capture("shortfall")
 
         rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Xem hóa đơn"))
-        rule.onNodeWithText("Xem hóa đơn").performClick()
+        rule.onNodeWithText("Xem hóa đơn").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Thêm hóa đơn").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("Thêm hóa đơn").performClick()
         rule.onNodeWithTag("bill-title").performTextInput("Tiền điện")
         rule.onNodeWithTag("bill-amount").performTextInput("100000")

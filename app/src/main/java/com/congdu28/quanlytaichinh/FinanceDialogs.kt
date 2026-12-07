@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -57,6 +58,7 @@ fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) 
 
 @Composable
 fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
     var payday by rememberSaveable { mutableStateOf(plan.payday) }
     var reserve by rememberSaveable { mutableStateOf(plan.reserve.takeIf { it > 0 }?.toString().orEmpty()) }
     val today = LocalDate.now().toEpochDay()
@@ -72,6 +74,7 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
         },
         confirmButton = {
             Button(enabled = payday?.let { it >= today } ?: true, onClick = {
+                keyboard?.hide()
                 save(BalancePlan(payday, reserve.toLongOrNull() ?: 0))
             }) { Text("Lưu kế hoạch") }
         },

@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -65,6 +66,7 @@ internal fun BillCard(bill: Bill, entry: Entry?, currentDate: LocalDate, canPay:
 
 @Composable
 internal fun BillEditor(bill: Bill?, dismiss: () -> Unit, delete: () -> Unit, save: (Bill, () -> Unit) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
     val today = LocalDate.now().toEpochDay()
     var title by rememberSaveable { mutableStateOf(bill?.title.orEmpty()) }
     var amount by rememberSaveable { mutableStateOf(bill?.amount?.toString().orEmpty()) }
@@ -91,6 +93,7 @@ internal fun BillEditor(bill: Bill?, dismiss: () -> Unit, delete: () -> Unit, sa
         confirmButton = {
             Button(enabled = !busy && title.isNotBlank() && amountValue != null, onClick = {
                 busy = true
+                keyboard?.hide()
                 val anchor = if (bill != null && bill.dueDay == day && bill.repeat == repeat) bill.monthAnchor
                     else LocalDate.ofEpochDay(day).dayOfMonth
                 save(Bill(bill?.id ?: 0, title.trim(), requireNotNull(amountValue), day, repeat, anchor)) { busy = false }
@@ -102,6 +105,7 @@ internal fun BillEditor(bill: Bill?, dismiss: () -> Unit, delete: () -> Unit, sa
 @Composable
 internal fun BillPaymentSheet(bill: Bill, wallets: List<Wallet>, dismiss: () -> Unit,
                               pay: (Long, Long, Long, () -> Unit) -> Unit) {
+    val keyboard = LocalSoftwareKeyboardController.current
     val today = LocalDate.now().toEpochDay()
     var walletId by rememberSaveable { mutableStateOf(wallets.singleOrNull()?.id) }
     var amount by rememberSaveable { mutableStateOf(bill.amount.toString()) }
@@ -122,6 +126,7 @@ internal fun BillPaymentSheet(bill: Bill, wallets: List<Wallet>, dismiss: () -> 
         confirmButton = {
             Button(enabled = !busy && amountValue != null && wallet != null, onClick = {
                 busy = true
+                keyboard?.hide()
                 pay(requireNotNull(wallet).id, requireNotNull(amountValue), paymentDay) { busy = false }
             }) { Text("Ghi thanh toán") }
         },
