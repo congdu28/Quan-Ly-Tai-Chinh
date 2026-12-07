@@ -1,5 +1,6 @@
 package com.congdu28.quanlytaichinh
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -51,13 +52,14 @@ import kotlinx.coroutines.launch
 fun money(amount: Long): String = "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
 fun dateText(day: Long): String = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
 
-private enum class Page { HOME, HISTORY, WALLETS, SETTINGS }
+private enum class Page { HOME, HISTORY, WALLETS, BILLS, SETTINGS }
 
 @Composable
 internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit,
                         toggleLock: () -> Unit, pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean,
                         consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
-                        installUpdate: () -> Unit) {
+                        installUpdate: () -> Unit, openBills: Boolean, consumeOpenBills: () -> Unit,
+                        billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit) {
     val workspaceState = rememberSaveableStateHolder()
     if (locked) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -80,21 +82,31 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
     }
     workspaceState.SaveableStateProvider("finance-workspace") {
         FinanceWorkspace(model, authMessage, toggleLock, pickVietQr, updates, openUpdates, consumeOpenUpdates,
-            notificationsEnabled, enableNotifications, installUpdate)
+            notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled, enableBillNotifications)
     }
 }
 
 @Composable
 private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLock: () -> Unit, pickVietQr: () -> Unit,
                              updates: UpdateModel, openUpdates: Boolean, consumeOpenUpdates: () -> Unit,
-                             notificationsEnabled: Boolean, enableNotifications: () -> Unit, installUpdate: () -> Unit) {
-    val ledger by model.ledger.collectAsStateWithLifecycle()
+                             notificationsEnabled: Boolean, enableNotifications: () -> Unit, installUpdate: () -> Unit,
+                             openBills: Boolean, consumeOpenBills: () -> Unit, billNotificationsEnabled: Boolean,
+                             enableBillNotifications: () -> Unit) {
+    val snapshot by model.snapshot.collectAsStateWithLifecycle()
+    val ledger = snapshot.ledger
+    val today by model.today.collectAsStateWithLifecycle()
+    val bills = snapshot.bills
+    val pendingBills = remember(bills) { bills.filter { it.paidEntryId == null } }
+    val paidBills = remember(bills) { bills.filter { it.paidEntryId != null }.asReversed() }
+    val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
     val plan by model.plan.collectAsStateWithLifecycle()
     val lockEnabled by model.lockEnabled.collectAsStateWithLifecycle()
     val qrImport by model.vietQrImport.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedBillId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selectedBill = bills.find { it.id == selectedBillId }
     var historyFilter by rememberSaveable { mutableStateOf(HistoryFilter()) }
     val historyEntries = remember(ledger.entries, historyFilter) {
         if (historyFilter.isActive) ledger.entries.filter(historyFilter::matches) else ledger.entries
@@ -114,6 +126,14 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             page = Page.SETTINGS
             listState.scrollToItem(0)
             consumeOpenUpdates()
+        }
+    }
+    LaunchedEffect(openBills) {
+        if (openBills) {
+            closeEntry()
+            page = Page.BILLS
+            listState.scrollToItem(0)
+            consumeOpenBills()
         }
     }
     val snackbar = remember { SnackbarHostState() }
@@ -140,6 +160,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             listState.requestScrollToItem(0)
         }
     }
+    BackHandler(enabled = page == Page.BILLS && dialog == null) { open(Page.HOME) }
 
     Box(Modifier.fillMaxSize()) {
         FinanceBackdrop()
@@ -160,10 +181,11 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 ) {
                     when (page) {
                         Page.HOME -> {
-                            item { Heading("Tổng quan", "Tháng ${LocalDate.now().monthValue} · ${LocalDate.now().year}", Icons.Default.DateRange) }
-                            item { Overview(ledger, plan) { dialog = "plan" } }
+                            item { Heading("Tổng quan", "Tháng ${today.monthValue} · ${today.year}", Icons.Default.DateRange) }
+                            item { Overview(ledger, plan, bills, today) { dialog = "plan" } }
                             item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
-                            item { MonthlyTotals(ledger) }
+                            item { MonthlyTotals(ledger, today) }
+                            item { BillsShortcut(bills, today) { open(Page.BILLS) } }
                             item { SectionTitle("Giao dịch gần đây", if (ledger.entries.isEmpty()) null else "Xem tất cả") { open(Page.HISTORY) } }
                             if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Ghi một khoản thu hoặc chi để bắt đầu theo dõi.") }
                             items(ledger.entries.take(4), key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
@@ -203,6 +225,28 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                 }
                             }
                         }
+                        Page.BILLS -> {
+                            item { TextButton(onClick = { open(Page.HOME) }) { Text("Về Tổng quan") } }
+                            item { Heading("Hóa đơn", "${pendingBills.size} khoản chờ thanh toán", Icons.Default.DateRange) }
+                            item { PrimaryAction("Thêm hóa đơn") { selectedBillId = null; dialog = "billEditor" } }
+                            if (pendingBills.isEmpty()) item { EmptyCard("Chưa có hóa đơn chờ thanh toán", "Thêm hóa đơn để theo dõi số tiền và ngày đến hạn.") }
+                            items(pendingBills, key = { it.id }) { bill ->
+                                BillCard(bill, null, today, ledger.wallets.isNotEmpty(),
+                                    edit = { selectedBillId = bill.id; dialog = "billEditor" },
+                                    pay = { selectedBillId = bill.id; dialog = "billPay" }, undo = {})
+                            }
+                            if (paidBills.isNotEmpty()) item { SectionTitle("Đã thanh toán", null) {} }
+                            items(paidBills, key = { it.id }) { bill ->
+                                BillCard(bill, entriesById[bill.paidEntryId], today, canPay = false, edit = {}, pay = {},
+                                    undo = { selectedBillId = bill.id; dialog = "billUndo" })
+                            }
+                            item {
+                                SettingsPanel(Icons.Default.DateRange, "Nhắc hóa đơn", "Nhắc các khoản đến hạn hoặc quá hạn.") {
+                                    FinanceSecondaryButton(if (billNotificationsEnabled) "Cài đặt thông báo hóa đơn" else "Bật thông báo hóa đơn",
+                                        enableBillNotifications)
+                                }
+                            }
+                        }
                         Page.SETTINGS -> {
                             item { Heading("Cài đặt", "Bảo mật, cập nhật và kế hoạch", Icons.Default.Settings) }
                             item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
@@ -234,6 +278,37 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
         "plan" -> PlanDialog(plan, dismiss) { model.updatePlan(it); notify(true, "Đã cập nhật kế hoạch") }
+        "billEditor" -> if (selectedBillId == null || (selectedBill != null && selectedBill.paidEntryId == null)) {
+            BillEditor(selectedBill, dismiss, delete = { dialog = "billDelete" }) { bill, release ->
+                model.saveBill(bill) { ok -> release(); notify(ok, "Đã lưu hóa đơn") }
+            }
+        }
+        "billPay" -> if (selectedBill != null && selectedBill.paidEntryId == null && ledger.wallets.isNotEmpty()) {
+            BillPaymentSheet(selectedBill, ledger.wallets, dismiss) { walletId, amount, day, release ->
+                model.markBillPaid(selectedBill, walletId, amount, day) { ok -> release(); notify(ok, "Đã ghi thanh toán") }
+            }
+        }
+        "billDelete" -> if (selectedBill != null) {
+            var busy by remember { mutableStateOf(false) }
+            FinanceSheet(onDismissRequest = { dialog = "billEditor" }, allowDismiss = !busy, title = { Text("Xóa hóa đơn này?") },
+                text = { Text(if (selectedBill.repeat == BillRepeat.ONCE || selectedBill.nextCreated) "Khoản dự kiến sẽ được bỏ khỏi kế hoạch."
+                    else "Khoản dự kiến và các kỳ tương lai của lịch lặp này sẽ được bỏ khỏi kế hoạch.") },
+                dismissButton = { TextButton(enabled = !busy, onClick = { dialog = "billEditor" }) { Text("Quay lại") } },
+                confirmButton = { TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    model.removeBill(selectedBill) { ok -> busy = false; notify(ok, "Đã xóa hóa đơn") }
+                }) { Text("Xóa hóa đơn") } })
+        }
+        "billUndo" -> selectedBill?.paidEntryId?.let(entriesById::get)?.let { entry ->
+            var busy by remember { mutableStateOf(false) }
+            FinanceSheet(onDismissRequest = dismiss, allowDismiss = !busy, title = { Text("Hủy thanh toán hóa đơn?") },
+                text = { Text("Khoản chi đã ghi sẽ được xóa và số tiền của kỳ này sẽ trở lại danh sách chờ thanh toán.") },
+                dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Quay lại") } },
+                confirmButton = { TextButton(enabled = !busy, onClick = {
+                    busy = true
+                    model.remove(entry) { ok -> busy = false; notify(ok, "Đã đưa hóa đơn về trạng thái chờ thanh toán") }
+                }) { Text("Hủy thanh toán") } })
+        }
         "historyFilter" -> HistoryFilterSheet(historyFilter, ledger.wallets, dismiss) {
             historyFilter = it
             listState.requestScrollToItem(0)
@@ -267,6 +342,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             EntryInputActions({ dialog = "quickExpense" }, pickVietQr, reading)
                         }) else null
                         EntryDialog(ledger.wallets, entry, ::closeEntry, inputOptions = inputOptions, reading = reading,
+                            billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
                             save = { value, release ->
                                 model.save(value) { ok ->
                                     release()
@@ -280,7 +356,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         }
         "delete" -> ledger.entries.find { it.id == selectedId }?.let { entry ->
             FinanceSheet(onDismissRequest = { dialog = "entry" }, title = { Text("Xóa giao dịch này?") },
-                text = { Text("Số dư các ví liên quan sẽ được cập nhật.") },
+                text = { Text(if (paidBills.any { it.paidEntryId == entry.id }) "Số dư sẽ được cập nhật và hóa đơn liên quan sẽ trở lại trạng thái chờ thanh toán."
+                    else "Số dư các ví liên quan sẽ được cập nhật.") },
                 confirmButton = {
                     var busy by remember { mutableStateOf(false) }
                     TextButton(enabled = !busy, onClick = {
@@ -348,14 +425,14 @@ private fun FloatingNavigation(page: Page, navigate: (Page) -> Unit) {
             Row(Modifier.fillMaxWidth().padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { (screen, label) ->
-                    val selected = page == screen
+                    val selected = page == screen || (page == Page.BILLS && screen == Page.HOME)
                     val tone = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
                     Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(21.dp))
                         .background(if (selected) colors.primaryContainer else Color.Transparent)
                         .selectable(selected, role = Role.Tab, onClick = { navigate(screen) }).padding(horizontal = 3.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
                         when (screen) {
-                            Page.HOME -> Icon(Icons.Default.Home, null, Modifier.size(20.dp), tint = tone)
+                            Page.HOME, Page.BILLS -> Icon(Icons.Default.Home, null, Modifier.size(20.dp), tint = tone)
                             Page.HISTORY -> Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(20.dp), tint = tone)
                             Page.WALLETS -> Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(20.dp), tint = tone)
                             Page.SETTINGS -> Icon(Icons.Default.Settings, null, Modifier.size(20.dp), tint = tone)
@@ -396,8 +473,8 @@ private fun PrimaryAction(label: String, action: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Overview(ledger: Ledger, plan: BalancePlan, edit: () -> Unit) {
-    val summary = ledger.spendingSummary(plan, LocalDate.now())
+private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today: LocalDate, edit: () -> Unit) {
+    val summary = ledger.spendingSummary(plan, today, bills)
     val selectedPayday = plan.payday
     val faint = Color(0xFFE1E8FF)
     Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 7.dp, color = Color(0xFF1B2756), contentColor = Color.White) {
@@ -442,8 +519,13 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, edit: () -> Unit) {
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         HeroMetric("Số dư", money(ledger.total), faint)
                         HeroMetric("Để dành", money(plan.reserve), faint)
+                        if (summary.heldBills > 0) HeroMetric("Hóa đơn", money(summary.heldBills), faint)
                     }
-                    Text(if (summary.kind == SpendingKind.SHORTFALL) "Số tiền cần thêm để đủ khoản để dành." else "Số dư trừ khoản để dành.",
+                    Text(when {
+                        summary.kind == SpendingKind.SHORTFALL -> "Số tiền cần thêm để đủ các khoản cần giữ."
+                        summary.heldBills > 0 -> "Số dư trừ hóa đơn và tiền để dành."
+                        else -> "Số dư trừ khoản để dành."
+                    },
                         style = MaterialTheme.typography.bodyMedium, color = faint)
                 } else {
                     Text("Số tiền trong tất cả ví", style = MaterialTheme.typography.bodyMedium, color = faint)
@@ -462,8 +544,7 @@ private fun HeroMetric(label: String, value: String, faint: Color) {
 }
 
 @Composable
-private fun MonthlyTotals(ledger: Ledger) {
-    val today = LocalDate.now()
+private fun MonthlyTotals(ledger: Ledger, today: LocalDate) {
     val income = ledger.monthTotal(EntryType.INCOME, today)
     val expense = ledger.monthTotal(EntryType.EXPENSE, today)
     if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

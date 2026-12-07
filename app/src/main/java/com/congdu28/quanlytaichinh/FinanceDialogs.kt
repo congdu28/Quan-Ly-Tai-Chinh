@@ -81,7 +81,7 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
 @Composable
 internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
                          qr: VietQr? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
-                         save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
+                         billPayment: Boolean = false, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
     var type by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: EntryType.EXPENSE) }
     var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount)?.toString().orEmpty()) }
     var walletId by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.walletId ?: wallets.first().id) }
@@ -106,6 +106,8 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                             Text(if (qr.amount == null) "Nhập số tiền đã thanh toán." else "Xác nhận số tiền thực tế sau khi thanh toán.")
                         }
                     }
+                } else if (billPayment) {
+                    Text("Khoản chi này được ghi từ một lần thanh toán hóa đơn.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     EntryTypeSelector(type, enabled = !reading) {
                         type = it

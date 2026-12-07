@@ -86,6 +86,24 @@ class FinanceFlowTest {
         rule.onNodeWithTag("balance-title").assertTextEquals("Thiếu")
         rule.onNodeWithTag("available-balance").assertTextEquals("210.000 ₫").assertIsDisplayed()
         capture("shortfall")
+
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Xem hóa đơn"))
+        rule.onNodeWithText("Xem hóa đơn").performClick()
+        rule.onNodeWithText("Thêm hóa đơn").performClick()
+        rule.onNodeWithTag("bill-title").performTextInput("Tiền điện")
+        rule.onNodeWithTag("bill-amount").performTextInput("100000")
+        rule.onNodeWithText("Lưu hóa đơn").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("1 khoản chờ thanh toán").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Thanh toán").performClick()
+        rule.onNodeWithTag("bill-payment-amount").assertTextContains("100000")
+        rule.onNodeWithText("Ghi thanh toán").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("0 khoản chờ thanh toán").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Hủy thanh toán"))
+        rule.onNodeWithText("Tiền điện").assertIsDisplayed()
+        capture("bills")
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
+        rule.onNodeWithText("Về Tổng quan").performClick()
+        rule.onNodeWithTag("available-balance").assertTextEquals("310.000 ₫")
     }
 
     private fun capture(screen: String) {

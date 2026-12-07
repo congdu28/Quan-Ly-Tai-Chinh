@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.app.NotificationManagerCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 
@@ -35,9 +36,13 @@ class MainActivity : FragmentActivity() {
     private var authMessage by mutableStateOf<String?>(null)
     private var afterAuthentication: (() -> Unit)? = null
     private var openUpdates by mutableStateOf(false)
+    private var openBills by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(false)
+    private var billNotificationsEnabled by mutableStateOf(false)
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationsEnabled = UpdateNotifications.enabled(this)
+        billNotificationsEnabled = BillNotifications.enabled(this)
+        if (billNotificationsEnabled) BillNotifications.checkSoon(this)
         if (notificationsEnabled) updates.check(force = true)
     }
     private val installPermissionSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -59,7 +64,9 @@ class MainActivity : FragmentActivity() {
         model = ViewModelProvider(this)[FinanceModel::class.java]
         updates = ViewModelProvider(this)[UpdateModel::class.java]
         UpdateNotifications.schedule(this)
+        BillNotifications.schedule(this)
         openUpdates = savedInstanceState == null && intent.action == UpdateNotifications.OPEN_UPDATES
+        openBills = savedInstanceState == null && intent.action == BillNotifications.OPEN_BILLS
         if (openUpdates) updates.check(force = true)
         locked = model.lockEnabled.value
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
@@ -80,7 +87,8 @@ class MainActivity : FragmentActivity() {
         setContent {
             FinanceTheme {
                 FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr,
-                    updates, openUpdates, { openUpdates = false }, notificationsEnabled, ::enableNotifications, ::requestInstall)
+                    updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() }, ::requestInstall,
+                    openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) })
             }
         }
     }
@@ -92,7 +100,10 @@ class MainActivity : FragmentActivity() {
 
     override fun onResume() {
         super.onResume()
+        model.today.value = java.time.LocalDate.now()
         notificationsEnabled = UpdateNotifications.enabled(this)
+        billNotificationsEnabled = BillNotifications.enabled(this)
+        if (billNotificationsEnabled) BillNotifications.checkSoon(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -102,6 +113,7 @@ class MainActivity : FragmentActivity() {
             openUpdates = true
             updates.check(force = true)
         }
+        if (intent.action == BillNotifications.OPEN_BILLS) openBills = true
     }
 
     override fun onStop() {
@@ -119,7 +131,7 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    private fun enableNotifications() {
+    private fun enableNotifications(channel: String? = null) {
         val preferences = getSharedPreferences("app-updates", MODE_PRIVATE)
         if (Build.VERSION.SDK_INT >= 33 &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
@@ -127,7 +139,11 @@ class MainActivity : FragmentActivity() {
             preferences.edit().putBoolean("notificationRequested", true).apply()
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
-            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+            val canOpenChannel = channel != null && NotificationManagerCompat.from(this).areNotificationsEnabled()
+            val action = if (canOpenChannel) Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS else Settings.ACTION_APP_NOTIFICATION_SETTINGS
+            val intent = Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            if (canOpenChannel) intent.putExtra(Settings.EXTRA_CHANNEL_ID, channel)
+            startActivity(intent)
         }
     }
 

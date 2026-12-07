@@ -20,6 +20,8 @@ v1.4 thiết kế lại giao diện theo phong cách kính mờ, gồm thanh đi
 
 v1.5 gom nhập tay, giọng nói và VietQR vào **Ghi giao dịch**. Trên Tổng quan, app giải thích khoản để dành và hiển thị **Thiếu** khi số cần giữ lớn hơn số dư. Lịch sử có bộ lọc theo ví, loại giao dịch và khoảng ngày.
 
+v1.6 thêm **Hóa đơn** trên Tổng quan. Có thể đặt hóa đơn một lần, hằng tuần hoặc hằng tháng, bật nhắc đến hạn và ghi khoản chi khi thanh toán. Khi đã đặt ngày nhận lương, thẻ Tổng quan tách số tiền cần giữ cho các kỳ hóa đơn chưa trả đến ngày đó khỏi khoản để dành. Khoản quá hạn vẫn được tính cho tới khi ghi thanh toán hoặc xóa lịch.
+
 Khi thiết kế màn hình tiếp theo, dùng màu, kiểu chữ và bo góc từ `FinanceTheme`. Dùng lớp trong mờ cho điều hướng và nút nổi, dùng thẻ nền rõ cho số liệu. Các biểu mẫu dùng `FinanceField` và `FinanceSheet` để giữ cùng cách nhập và xác nhận, với vùng chạm tối thiểu 48 dp cho thao tác chính.
 
 ## Lộ trình đề xuất sau v1.4
@@ -58,6 +60,7 @@ Khi thiết kế màn hình tiếp theo, dùng màu, kiểu chữ và bo góc t�
 | `v1.3` | `1.3` | 4 | `Quan-Ly-Tai-Chinh-v1.3.apk` |
 | `v1.4` | `1.4` | 5 | `Quan-Ly-Tai-Chinh-v1.4.apk` |
 | `v1.5` | `1.5` | 6 | `Quan-Ly-Tai-Chinh-v1.5.apk` |
+| `v1.6` | `1.6` | 7 | `Quan-Ly-Tai-Chinh-v1.6.apk` |
 
 Tăng `versionCode` ở mỗi lần phát hành, kể cả bản vá, chẳng hạn `v1.1.1`. Để cài đè giữ dữ liệu, dùng cùng `applicationId` và cùng khóa ký kể từ bản đầu. Lưu khóa ký và mật khẩu bên ngoài Git và sao lưu keystore ở nơi an toàn.
 
