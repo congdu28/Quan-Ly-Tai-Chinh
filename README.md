@@ -10,7 +10,9 @@ Tải APK từ [GitHub Releases](https://github.com/congdu28/Quan-Ly-Tai-Chinh/r
 - Xem lịch sử, số dư và số tiền có thể chi đến kỳ lương dựa trên các khoản đã dành trước.
 - Bật khóa ứng dụng bằng phương thức xác thực của Android.
 
-Sau v1.0, ưu tiên ghi chi tiêu bằng tiếng Việt ở v1.1 và nhập giao dịch từ ảnh VietQR ở v1.2. Chốt phạm vi của mỗi bản theo kết quả thử trên máy thật.
+v1.1 thêm **Nói hoặc gõ khoản chi**. Ví dụ, câu “Cơm 55k, gửi xe 10k, đều tiền mặt” tạo hai bản nháp có thể chỉnh trước khi lưu. Phần phân tích nội dung chạy trên máy. Khả năng nhận dạng mic tiếng Việt và nhu cầu kết nối internet phụ thuộc dịch vụ giọng nói của thiết bị.
+
+v1.2 bổ sung nhập giao dịch từ ảnh VietQR.
 
 ## Quy trình phát triển và kiểm thử
 

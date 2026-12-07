@@ -23,6 +23,13 @@ class FinanceFlowTest {
         rule.onNodeWithText("Lịch sử").performClick()
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
 
+        rule.onNodeWithText("Nói hoặc gõ khoản chi").performClick()
+        rule.onNodeWithTag("quick-expense-input").performTextInput("Cơm 45k, gửi xe 10k")
+        rule.onNodeWithText("Xem bản nháp").performClick()
+        rule.onNodeWithText("Lưu 2 khoản chi").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("−10.000 ₫").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("−10.000 ₫").assertIsDisplayed()
+
         rule.activityRule.scenario.recreate()
         rule.waitUntil(10_000) { rule.onAllNodesWithText("−55.000 ₫").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()

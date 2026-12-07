@@ -114,13 +114,13 @@ fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
 }
 
 @Composable
-private fun DialogFields(content: @Composable ColumnScope.() -> Unit) {
+internal fun DialogFields(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
 }
 
 @Composable
-private fun AmountField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+internal fun AmountField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
     OutlinedTextField(value, { input ->
         if (input.all { it in '0'..'9' } && input.length <= 12) change(input)
     }, modifier.fillMaxWidth(), label = { Text(label) }, suffix = { Text("₫") }, singleLine = true,
@@ -129,7 +129,7 @@ private fun AmountField(value: String, change: (String) -> Unit, label: String, 
 }
 
 @Composable
-private fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
+internal fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Text(label, style = MaterialTheme.typography.labelLarge)
@@ -147,7 +147,7 @@ private fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) -
 }
 
 @Composable
-private fun DateField(label: String, value: Long?, earliest: Long? = null, latest: Long? = null, change: (Long) -> Unit) {
+internal fun DateField(label: String, value: Long?, earliest: Long? = null, latest: Long? = null, change: (Long) -> Unit) {
     val context = LocalContext.current
     val zone = java.time.ZoneId.systemDefault()
     Column(Modifier.fillMaxWidth()) {

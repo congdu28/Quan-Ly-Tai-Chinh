@@ -56,6 +56,7 @@ interface FinanceDao {
     @Query("SELECT * FROM Entry ORDER BY day DESC, id DESC") fun entries(): Flow<List<Entry>>
     @Insert suspend fun insert(wallet: Wallet)
     @Insert suspend fun insert(entry: Entry)
+    @Insert suspend fun insert(entries: List<Entry>)
     @Update suspend fun update(entry: Entry)
     @Delete suspend fun delete(entry: Entry)
 }
@@ -105,6 +106,8 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     fun save(entry: Entry, complete: (Boolean) -> Unit) = write(complete) {
         if (entry.id == 0L) dao.insert(entry) else dao.update(entry)
     }
+
+    fun saveExpenses(entries: List<Entry>, complete: (Boolean) -> Unit) = write(complete) { dao.insert(entries) }
 
     fun remove(entry: Entry, complete: (Boolean) -> Unit) = write(complete) { dao.delete(entry) }
 

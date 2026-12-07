@@ -107,6 +107,7 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                     item { Heading("Tổng quan", "Tháng ${LocalDate.now().monthValue} · ${LocalDate.now().year}") }
                     item { Overview(ledger, plan) { dialog = "plan" } }
                     item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                    if (ledger.wallets.isNotEmpty()) item { QuickExpenseAction { dialog = "quickExpense" } }
                     item { MonthlyTotals(ledger) }
                     item { SectionTitle("Giao dịch gần đây", if (ledger.entries.isEmpty()) null else "Xem tất cả") { page = Page.HISTORY } }
                     if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Ghi một khoản thu hoặc chi để bắt đầu theo dõi.") }
@@ -115,6 +116,7 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                 Page.HISTORY -> {
                     item { Heading("Lịch sử", "${ledger.entries.size} giao dịch") }
                     item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                    if (ledger.wallets.isNotEmpty()) item { QuickExpenseAction { dialog = "quickExpense" } }
                     if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Các khoản đã ghi sẽ xuất hiện ở đây.") }
                     items(ledger.entries, key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
                 }
@@ -166,6 +168,12 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
             }
         }
         "plan" -> PlanDialog(plan, dismiss) { model.updatePlan(it); notify(true, "Đã cập nhật kế hoạch") }
+        "quickExpense" -> if (ledger.wallets.isNotEmpty()) QuickExpenseDialog(ledger.wallets, dismiss) { entries, release ->
+            model.saveExpenses(entries) { ok ->
+                release()
+                notify(ok, if (entries.size == 1) "Đã lưu khoản chi" else "Đã lưu ${entries.size} khoản chi")
+            }
+        }
         "entry" -> {
             val entry = ledger.entries.find { it.id == selectedId }
             if (ledger.wallets.isNotEmpty() && (selectedId == null || entry != null)) {
@@ -186,6 +194,11 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                 }, dismissButton = { TextButton(onClick = { dialog = "entry" }) { Text("Quay lại") } })
         }
     }
+}
+
+@Composable
+private fun QuickExpenseAction(action: () -> Unit) {
+    OutlinedButton(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) { Text("Nói hoặc gõ khoản chi") }
 }
 
 @Composable
