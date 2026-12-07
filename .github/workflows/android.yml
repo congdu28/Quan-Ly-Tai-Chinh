@@ -69,6 +69,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build both APK versions and their test APKs
         run: |
+          fixture=app/src/androidTest/java/com/congdu28/quanlytaichinh/Version16FixtureTest.kt
+          cp "$fixture" "baseline-v1.6/$fixture"
           bash baseline-v1.6/gradlew -p baseline-v1.6 :app:assembleDebug :app:assembleDebugAndroidTest
           bash gradlew :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Enable KVM access
@@ -85,7 +87,7 @@ jobs:
           script: |
             adb install baseline-v1.6/app/build/outputs/apk/debug/app-debug.apk
             adb install -t baseline-v1.6/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            adb shell am instrument -w -e class com.congdu28.quanlytaichinh.FinanceFlowTest com.congdu28.quanlytaichinh.test/androidx.test.runner.AndroidJUnitRunner | tee baseline-android-test.log
+            adb shell am instrument -w -e seedVersion16 true -e class com.congdu28.quanlytaichinh.Version16FixtureTest com.congdu28.quanlytaichinh.test/androidx.test.runner.AndroidJUnitRunner | tee baseline-android-test.log
             grep -F 'OK (1 test)' baseline-android-test.log
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
