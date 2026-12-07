@@ -36,5 +36,9 @@ class FinanceFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("3 giao dịch").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−55.000 ₫"))
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
+
+        rule.onNodeWithText("Cài đặt").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Cập nhật ứng dụng"))
+        rule.onNodeWithText("Phiên bản đang dùng v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
     }
 }

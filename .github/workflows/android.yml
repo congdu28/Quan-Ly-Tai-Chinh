@@ -18,7 +18,7 @@ jobs:
           java-version: '17'
           distribution: temurin
       - uses: gradle/actions/setup-gradle@v4
-      - run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug
+      - run: bash gradlew :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:writeUpdateManifest
 
   device-smoke:
     runs-on: ubuntu-latest

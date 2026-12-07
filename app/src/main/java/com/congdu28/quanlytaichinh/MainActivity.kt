@@ -1,9 +1,14 @@
 package com.congdu28.quanlytaichinh
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,15 +23,26 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModelProvider
 
 class MainActivity : FragmentActivity() {
     private lateinit var model: FinanceModel
+    private lateinit var updates: UpdateModel
     private lateinit var prompt: BiometricPrompt
     private var locked by mutableStateOf(false)
     private var authMessage by mutableStateOf<String?>(null)
     private var afterAuthentication: (() -> Unit)? = null
+    private var openUpdates by mutableStateOf(false)
+    private var notificationsEnabled by mutableStateOf(false)
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notificationsEnabled = UpdateNotifications.enabled(this)
+        if (notificationsEnabled) updates.check(force = true)
+    }
+    private val installPermissionSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        openUpdates = true
+    }
     private val qrPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { photo ->
         photo?.let(model::scanVietQrPhoto)
     }
@@ -41,6 +57,10 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
         )
         model = ViewModelProvider(this)[FinanceModel::class.java]
+        updates = ViewModelProvider(this)[UpdateModel::class.java]
+        UpdateNotifications.schedule(this)
+        openUpdates = savedInstanceState == null && intent.action == UpdateNotifications.OPEN_UPDATES
+        if (openUpdates) updates.check(force = true)
         locked = model.lockEnabled.value
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
             override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
@@ -59,8 +79,28 @@ class MainActivity : FragmentActivity() {
         })
         setContent {
             FinanceTheme {
-                FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr)
+                FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr,
+                    updates, openUpdates, { openUpdates = false }, notificationsEnabled, ::enableNotifications, ::requestInstall)
             }
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        updates.check()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        notificationsEnabled = UpdateNotifications.enabled(this)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == UpdateNotifications.OPEN_UPDATES) {
+            openUpdates = true
+            updates.check(force = true)
         }
     }
 
@@ -76,6 +116,44 @@ class MainActivity : FragmentActivity() {
             qrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } catch (_: ActivityNotFoundException) {
             model.vietQrImport.value = VietQrImport.Issue("Thiết bị chưa có ứng dụng chọn ảnh.")
+        }
+    }
+
+    private fun enableNotifications() {
+        val preferences = getSharedPreferences("app-updates", MODE_PRIVATE)
+        if (Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED &&
+            (!preferences.getBoolean("notificationRequested", false) || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            preferences.edit().putBoolean("notificationRequested", true).apply()
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+        }
+    }
+
+    private fun requestInstall() {
+        val apk = updates.readyToInstall()
+        if (apk == null) {
+            updates.installationMessage("APK đã được dọn khỏi bộ nhớ đệm. Hãy tải lại.")
+            return
+        }
+        if (!packageManager.canRequestPackageInstalls()) {
+            updates.installationMessage("Bật Cho phép từ nguồn này, quay lại ứng dụng rồi bấm Cài đặt.")
+            try {
+                installPermissionSettings.launch(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.fromParts("package", packageName, null)))
+            } catch (_: ActivityNotFoundException) {
+                updates.installationMessage("Thiết bị chưa mở được phần cấp quyền cài APK.")
+            }
+            return
+        }
+        try {
+            val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+            startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/vnd.android.package-archive")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        } catch (_: ActivityNotFoundException) {
+            updates.installationMessage("Thiết bị chưa mở được trình cài đặt APK.")
+        } catch (_: SecurityException) {
+            updates.installationMessage("Thiết bị chưa cho phép mở APK. Hãy kiểm tra cài đặt Android.")
         }
     }
 

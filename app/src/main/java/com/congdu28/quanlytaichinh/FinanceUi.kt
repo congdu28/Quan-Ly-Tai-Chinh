@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -50,8 +51,10 @@ fun FinanceTheme(content: @Composable () -> Unit) {
 private enum class Page { HOME, HISTORY, WALLETS, SETTINGS }
 
 @Composable
-fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit,
-               toggleLock: () -> Unit, pickVietQr: () -> Unit) {
+internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit,
+                        toggleLock: () -> Unit, pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean,
+                        consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
+                        installUpdate: () -> Unit) {
     if (locked) {
         Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -71,6 +74,15 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val listState = rememberLazyListState()
+    LaunchedEffect(openUpdates) {
+        if (openUpdates) {
+            dialog = null
+            page = Page.SETTINGS
+            listState.scrollToItem(0)
+            consumeOpenUpdates()
+        }
+    }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     fun notify(ok: Boolean, message: String) {
@@ -101,6 +113,7 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
         }
     ) { insets ->
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().padding(insets).testTag("finance-page"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -142,6 +155,7 @@ fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unloc
                 }
                 Page.SETTINGS -> {
                     item { Heading("Cài đặt", "Bảo mật và kế hoạch chi tiêu") }
+                    item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
                     item {
                         Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
                             Column(Modifier.fillMaxWidth().padding(18.dp)) {

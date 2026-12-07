@@ -14,6 +14,8 @@ v1.1 thêm **Nói hoặc gõ khoản chi**. Ví dụ, câu “Cơm 55k, gửi xe
 
 v1.2 thêm **Quét VietQR từ ảnh** trong Tổng quan và Lịch sử. Chọn ảnh chứa mã chuyển khoản NAPAS để điền khoản chi. App đọc ảnh trên máy, hiển thị người nhận đã che bớt số tài khoản và cho kiểm tra số tiền trước khi lưu. Nếu mã thiếu số tiền, nhập số tiền thực tế đã thanh toán.
 
+Từ v1.3, mở **Cài đặt → Cập nhật ứng dụng** để kiểm tra bản mới hoặc bật thông báo. App kiểm tra GitHub Releases khi mở và định kỳ khoảng bốn giờ khi có mạng. Android có thể dời lần kiểm tra nền. Chạm vào thông báo để mở mục cập nhật, tải APK và xác nhận cài đặt bằng trình cài đặt Android.
+
 ## Quy trình phát triển và kiểm thử
 
 1. Làm theo từng tính năng trên nhánh `codex/...` và viết kiểm thử cho nghiệp vụ có thể ảnh hưởng đến số dư.
@@ -34,6 +36,7 @@ v1.2 thêm **Quét VietQR từ ảnh** trong Tổng quan và Lịch sử. Chọn
 | `v1.0` | `1.0` | 1 | `Quan-Ly-Tai-Chinh-v1.0.apk` |
 | `v1.1` | `1.1` | 2 | `Quan-Ly-Tai-Chinh-v1.1.apk` |
 | `v1.2` | `1.2` | 3 | `Quan-Ly-Tai-Chinh-v1.2.apk` |
+| `v1.3` | `1.3` | 4 | `Quan-Ly-Tai-Chinh-v1.3.apk` |
 
 Tăng `versionCode` ở mỗi lần phát hành, kể cả bản vá, chẳng hạn `v1.1.1`. Để cài đè giữ dữ liệu, dùng cùng `applicationId` và cùng khóa ký kể từ bản đầu. Lưu khóa ký và mật khẩu bên ngoài Git và sao lưu keystore ở nơi an toàn.
 
@@ -46,3 +49,5 @@ Cài JDK 17 và Android SDK 35, đặt `JAVA_HOME` và `ANDROID_HOME`, rồi ch�
 ```
 
 Khi ký release, cung cấp `APK_KEYSTORE_PATH`, `APK_STORE_PASSWORD`, `APK_KEY_ALIAS` và `APK_KEY_PASSWORD` trong môi trường của lệnh `:app:assembleRelease`. Dùng `apksigner verify` trước khi tải APK lên GitHub.
+
+Từ v1.3, chạy thêm `:app:writeUpdateManifest` và đính kèm `app/build/outputs/updates/update.json` cùng APK vào release chính thức. Tên APK phải khớp tag, chẳng hạn `Quan-Ly-Tai-Chinh-v1.3.apk`. App đọc số phiên bản trong `update.json`, đối chiếu SHA-256 từ GitHub và kiểm tra tên gói cùng chữ ký của APK trước khi mở trình cài đặt.

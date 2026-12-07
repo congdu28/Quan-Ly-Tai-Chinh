@@ -13,8 +13,8 @@ android {
         applicationId = "com.congdu28.quanlytaichinh"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.3"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -29,7 +29,10 @@ android {
         buildTypes.getByName("release").signingConfig = releaseKey
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -38,6 +41,22 @@ android {
 
 kotlin { jvmToolchain(17) }
 ksp { arg("room.schemaLocation", "$projectDir/schemas") }
+
+val updateVersion = android.defaultConfig.versionName!!
+val updateCode = android.defaultConfig.versionCode!!
+val updateManifest = layout.buildDirectory.file("outputs/updates/update.json")
+tasks.register("writeUpdateManifest") {
+    inputs.property("versionName", updateVersion)
+    inputs.property("versionCode", updateCode)
+    outputs.file(updateManifest)
+    doLast {
+        require(Regex("[0-9]+(?:\\.[0-9]+){1,2}").matches(updateVersion)) { "Invalid Android release versionName" }
+        updateManifest.get().asFile.apply {
+            parentFile.mkdirs()
+            writeText("{\"versionName\":\"$updateVersion\",\"versionCode\":$updateCode}\n")
+        }
+    }
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.02.00"))
@@ -48,12 +67,14 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.7")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.7")
     implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.work:work-runtime-ktx:2.10.1")
     implementation("com.google.mlkit:barcode-scanning:17.3.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.1")
     implementation("androidx.room:room-runtime:2.7.1")
     implementation("androidx.room:room-ktx:2.7.1")
     ksp("androidx.room:room-compiler:2.7.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
     androidTestImplementation(platform("androidx.compose:compose-bom:2025.02.00"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
