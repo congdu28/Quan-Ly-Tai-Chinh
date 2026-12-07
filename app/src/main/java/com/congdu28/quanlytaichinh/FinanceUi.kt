@@ -341,32 +341,33 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, edit: () -> Unit) {
                 drawCircle(Color.White.copy(alpha = .15f), size.width * .30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
                 drawCircle(Color.White.copy(alpha = .11f), size.width * .38f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
             }
-            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Box(Modifier.size(30.dp).background(Color.White.copy(alpha = .17f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-                        Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(17.dp), tint = Color.White)
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(Modifier.size(26.dp).background(Color.White.copy(alpha = .17f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                            Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(15.dp), tint = Color.White)
+                        }
+                        Text("Có thể chi", style = MaterialTheme.typography.labelLarge, color = faint)
                     }
-                    Text("Có thể chi", style = MaterialTheme.typography.titleMedium, color = faint)
+                    FilledTonalButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .17f), contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
+                        Text(if (selectedPayday == null) "Đặt kỳ lương" else "Sửa kỳ lương")
+                    }
                 }
                 val amountText = money(ledger.available(plan))
                 Text(amountText, Modifier.testTag("available-balance"),
                     style = if (amountText.length > 14) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall)
-                Text(when {
-                    selectedPayday == null -> "Chưa đặt ngày nhận lương"
-                    selectedPayday < today -> "Kỳ lương đã qua · Cập nhật ngày mới"
-                    else -> "Đến kỳ lương ${dateText(selectedPayday)}"
-                }, style = MaterialTheme.typography.bodyMedium, color = faint)
+                if (selectedPayday != null) {
+                    Text(if (selectedPayday < today) "Kỳ lương đã qua · Cập nhật ngày mới" else "Đến kỳ lương ${dateText(selectedPayday)}",
+                        style = MaterialTheme.typography.bodyMedium, color = faint)
+                }
                 HorizontalDivider(Modifier.padding(vertical = 1.dp), color = Color.White.copy(alpha = .22f))
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     HeroMetric("Số dư", money(ledger.total), faint)
                     HeroMetric("Để dành", money(plan.reserve), faint)
-                }
-                FilledTonalButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
-                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .17f), contentColor = Color.White),
-                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) {
-                    Icon(Icons.Default.DateRange, null, Modifier.size(17.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (selectedPayday == null) "Đặt kỳ lương" else "Sửa kế hoạch")
                 }
             }
         }

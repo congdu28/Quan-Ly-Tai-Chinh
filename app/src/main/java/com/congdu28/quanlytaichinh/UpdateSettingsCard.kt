@@ -41,7 +41,6 @@ internal fun UpdateSettingsCard(updates: UpdateModel, notificationsEnabled: Bool
                 enabled = status !is UpdateStatus.Checking && status !is UpdateStatus.Downloading)
             if (notificationsEnabled) Text("Thông báo bản mới đã bật.")
             else {
-                Text("Bật thông báo để biết khi có bản mới.")
                 TextButton(onClick = enableNotifications) { Text("Bật thông báo cập nhật") }
             }
         }

@@ -19,6 +19,10 @@ class FinanceFlowTest {
 
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Lưu giao dịch").fetchSemanticsNodes().isNotEmpty() }
         capture("entry")
+        rule.onNodeWithText("Ngày giao dịch").performScrollTo().performClick()
+        capture("date")
+        rule.onNodeWithText("Chọn ngày").performClick()
+        rule.onNodeWithTag("entry-amount").performScrollTo()
         rule.onNodeWithTag("entry-amount").performTextInput("55000")
         rule.onNodeWithText("Lưu giao dịch").performClick()
 
