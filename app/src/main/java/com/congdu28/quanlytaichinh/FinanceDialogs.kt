@@ -31,19 +31,21 @@ import java.time.format.DateTimeParseException
 import java.time.format.ResolverStyle
 
 @Composable
-fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) {
-    var name by rememberSaveable { mutableStateOf("") }
+fun WalletDialog(dismiss: () -> Unit, wallet: Wallet? = null, save: (String, Long, () -> Unit) -> Unit) {
+    var name by rememberSaveable(wallet?.id) { mutableStateOf(wallet?.name.orEmpty()) }
     var opening by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val amount = if (opening.isEmpty()) 0 else opening.toLongOrNull()
     FinanceSheet(
         allowDismiss = !busy,
-        onDismissRequest = { if (!busy) dismiss() }, title = { Text("Thêm ví") },
+        onDismissRequest = { if (!busy) dismiss() }, title = { Text(if (wallet == null) "Thêm ví" else "Đổi tên ví") },
         text = {
             DialogFields {
                 FinanceField(name, { name = it.take(45) }, "Tên ví", Modifier.testTag("wallet-name"), placeholder = { Text("Ví dụ: Tiền mặt") })
-                AmountField(opening, { opening = it }, "Số dư ban đầu", Modifier.testTag("wallet-opening"))
-                Text("Để trống số dư nếu bắt đầu từ 0 ₫.", style = MaterialTheme.typography.bodySmall)
+                if (wallet == null) {
+                    AmountField(opening, { opening = it }, "Số dư ban đầu", Modifier.testTag("wallet-opening"))
+                    Text("Để trống số dư nếu bắt đầu từ 0 ₫.", style = MaterialTheme.typography.bodySmall)
+                }
             }
         },
         confirmButton = {
@@ -57,12 +59,13 @@ fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) 
 }
 
 @Composable
-fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Unit) {
+fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan, () -> Unit) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     var payday by rememberSaveable { mutableStateOf(plan.payday) }
     var reserve by rememberSaveable { mutableStateOf(plan.reserve.takeIf { it > 0 }?.toString().orEmpty()) }
+    var busy by remember { mutableStateOf(false) }
     val today = LocalDate.now().toEpochDay()
-    FinanceSheet(onDismissRequest = dismiss, title = { Text("Kỳ lương và tiền để dành") },
+    FinanceSheet(onDismissRequest = dismiss, allowDismiss = !busy, title = { Text("Kỳ lương và tiền để dành") },
         text = {
             DialogFields {
                 DateField("Ngày nhận lương (tùy chọn)", payday, earliest = today) { payday = it }
@@ -73,33 +76,43 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
             }
         },
         confirmButton = {
-            Button(enabled = payday?.let { it >= today } ?: true, onClick = {
+            Button(enabled = !busy && (payday?.let { it >= today } ?: true), onClick = {
                 keyboard?.hide()
-                save(BalancePlan(payday, reserve.toLongOrNull() ?: 0))
+                busy = true
+                save(BalancePlan(payday, reserve.toLongOrNull() ?: 0)) { busy = false }
             }) { Text("Lưu kế hoạch") }
         },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Hủy") } })
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Hủy") } })
 }
 
 @Composable
 internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
-                         qr: VietQr? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
+                         qr: VietQr? = null, receipt: ReceiptDraft? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
                          billPayment: Boolean = false, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
     var type by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: EntryType.EXPENSE) }
-    var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount)?.toString().orEmpty()) }
-    var walletId by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.walletId ?: wallets.first().id) }
+    var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount ?: receipt?.amount)?.toString().orEmpty()) }
+    var walletId by rememberSaveable(entry?.id) {
+        mutableStateOf(entry?.walletId ?: if (receipt == null) wallets.first().id else wallets.singleOrNull()?.id)
+    }
     var targetId by rememberSaveable(entry?.id) { mutableStateOf(entry?.targetId) }
-    var category by rememberSaveable(entry?.id) { mutableStateOf(entry?.category ?: qr?.let { suggestCategory(it.note) } ?: EntryType.EXPENSE.categories.first()) }
-    var note by rememberSaveable(entry?.id) { mutableStateOf(entry?.note ?: qr?.note.orEmpty()) }
-    var day by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.day ?: LocalDate.now().toEpochDay()) }
+    var category by rememberSaveable(entry?.id) {
+        mutableStateOf(entry?.category ?: (qr?.note ?: receipt?.note)?.let(::suggestCategory) ?: EntryType.EXPENSE.categories.first())
+    }
+    var note by rememberSaveable(entry?.id) { mutableStateOf(entry?.note ?: qr?.note ?: receipt?.note.orEmpty()) }
+    var day by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.day ?: receipt?.day ?: LocalDate.now().toEpochDay()) }
     var busy by remember { mutableStateOf(false) }
     val targets = wallets.filter { it.id != walletId }
     val activeTarget = targets.find { it.id == targetId } ?: targets.firstOrNull()
     val amount = amountText.toLongOrNull()
     val transfer = type == EntryType.TRANSFER
-    val valid = amount != null && amount in 1..MAX_AMOUNT && (!transfer || activeTarget != null)
+    val valid = amount != null && amount in 1..MAX_AMOUNT && wallets.any { it.id == walletId } && (!transfer || activeTarget != null)
     FinanceSheet(onDismissRequest = { if (!busy) dismiss() }, allowDismiss = !busy,
-        title = { Text(when { qr != null -> "Kiểm tra khoản chi từ VietQR"; entry == null -> "Ghi giao dịch"; else -> "Sửa giao dịch" }) },
+        title = { Text(when {
+            qr != null -> "Kiểm tra khoản chi từ VietQR"
+            receipt != null -> "Kiểm tra giao dịch từ ảnh"
+            entry == null -> "Ghi giao dịch"
+            else -> "Sửa giao dịch"
+        }) },
         text = {
             DialogFields {
                 if (qr != null) {
@@ -112,6 +125,11 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                 } else if (billPayment) {
                     Text("Khoản chi này được ghi từ một lần thanh toán hóa đơn.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
+                    if (receipt != null) {
+                        Text("Kiểm tra loại giao dịch và chọn ví trước khi lưu.")
+                        if (receipt.amount == null) Text("Chưa xác định được số tiền. Hãy nhập tổng tiền trên ảnh.")
+                        if (receipt.day == null) Text("Chưa xác định được ngày trên ảnh. Hãy kiểm tra ngày giao dịch bên dưới.")
+                    }
                     EntryTypeSelector(type, enabled = !reading) {
                         type = it
                         category = it.categories.firstOrNull().orEmpty()
@@ -120,10 +138,10 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                 AmountField(amountText, { amountText = it }, "Số tiền", Modifier.testTag("entry-amount"))
                 if (type == EntryType.EXPENSE) inputOptions?.invoke()
                 if (transfer) Text("Số tiền chuyển chỉ làm thay đổi số dư của hai ví.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, Wallet::name) { walletId = it.id }
+                Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, ::walletLabel) { walletId = it.id }
                 if (transfer) {
                     if (activeTarget == null) Text("Tạo thêm một ví để chuyển tiền giữa các ví.")
-                    else Choice("Ví nhận", activeTarget, targets, Wallet::name) { targetId = it.id }
+                    else Choice("Ví nhận", activeTarget, targets, ::walletLabel) { targetId = it.id }
                 } else {
                     Choice("Danh mục", category, type.categories, { it }) { category = it }
                 }
@@ -137,11 +155,11 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
         confirmButton = {
             Button(enabled = valid && !busy && !reading, onClick = {
                 busy = true
-                save(Entry(entry?.id ?: 0, type, requireNotNull(amount), walletId,
+                save(Entry(entry?.id ?: 0, type, requireNotNull(amount), requireNotNull(walletId),
                     if (transfer) activeTarget?.id else null, category, note.trim(), day)) { busy = false }
             }) { Text("Lưu giao dịch") }
         },
-        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(if (qr == null) "Hủy" else "Quay lại") } })
+        dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(if (qr == null && receipt == null) "Hủy" else "Quay lại") } })
 }
 
 @Composable

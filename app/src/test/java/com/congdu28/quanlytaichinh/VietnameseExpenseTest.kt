@@ -44,4 +44,15 @@ class VietnameseExpenseTest {
     @Test fun keepsPaymentAmountAfterTheWordBangInAnItemDescription() {
         assertEquals(20_000L, suggestExpenses("Đồ chơi bằng gỗ 20k", wallets, today).items.single().amount)
     }
+
+    @Test fun assignsSeparateWalletsAndLeavesAmbiguousTransferUnselected() {
+        val items = suggestExpenses("Ăn bún 45k tiền mặt, đóng tiền điện 850k qua ngân hàng, mua đồ 20k chuyển khoản", wallets, today).items
+        assertEquals(listOf(1L, 2L, null), items.map { it.walletId })
+        assertEquals(listOf(45_000L, 850_000L, 20_000L), items.map { it.amount })
+    }
+
+    @Test fun explicitWalletOverridesTheSharedWallet() {
+        val items = suggestExpenses("Ăn bún 45k tiền mặt, đóng tiền điện 850k, đều ngân hàng", wallets, today).items
+        assertEquals(listOf(1L, 2L), items.map { it.walletId })
+    }
 }

@@ -51,6 +51,18 @@ class MainActivity : FragmentActivity() {
     private val qrPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { photo ->
         photo?.let(model::scanVietQrPhoto)
     }
+    private val receiptPicker = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { photo ->
+        photo?.let(model::scanReceiptPhoto)
+    }
+    private val backupPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) {
+        it?.let { uri -> model.openDataFile(uri, FinanceFileAction.BACKUP) }
+    }
+    private val csvPicker = registerForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) {
+        it?.let { uri -> model.openDataFile(uri, FinanceFileAction.CSV) }
+    }
+    private val restorePicker = registerForActivityResult(ActivityResultContracts.OpenDocument()) {
+        it?.let { uri -> model.openDataFile(uri, FinanceFileAction.RESTORE) }
+    }
     private val methods: Int
         get() = if (Build.VERSION.SDK_INT >= 30) BIOMETRIC_STRONG or DEVICE_CREDENTIAL
         else BIOMETRIC_WEAK or DEVICE_CREDENTIAL
@@ -88,7 +100,8 @@ class MainActivity : FragmentActivity() {
             FinanceTheme {
                 FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr,
                     updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() }, ::requestInstall,
-                    openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) })
+                    openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) },
+                    ::pickDataFile, ::pickReceipt)
             }
         }
     }
@@ -123,11 +136,32 @@ class MainActivity : FragmentActivity() {
 
     private fun toggleLock() = authenticate { model.updateLock(!model.lockEnabled.value) }
 
+    private fun pickDataFile(action: FinanceFileAction) {
+        try {
+            val today = model.today.value
+            when (action) {
+                FinanceFileAction.BACKUP -> backupPicker.launch("tai-chinh-$today.json")
+                FinanceFileAction.CSV -> csvPicker.launch("giao-dich-$today.csv")
+                FinanceFileAction.RESTORE -> restorePicker.launch(arrayOf("*/*"))
+            }
+        } catch (_: ActivityNotFoundException) {
+            model.dataFilePickerUnavailable()
+        }
+    }
+
     private fun pickVietQr() {
         try {
             qrPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
         } catch (_: ActivityNotFoundException) {
             model.vietQrImport.value = VietQrImport.Issue("Thiết bị chưa có ứng dụng chọn ảnh.")
+        }
+    }
+
+    private fun pickReceipt() {
+        try {
+            receiptPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+        } catch (_: ActivityNotFoundException) {
+            model.receiptImport.value = ReceiptImport.Issue("Thiết bị chưa có ứng dụng chọn ảnh.")
         }
     }
 

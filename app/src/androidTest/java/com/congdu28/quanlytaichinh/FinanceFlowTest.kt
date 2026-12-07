@@ -32,8 +32,10 @@ class FinanceFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("available-balance") and hasText("445.000 ₫")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("available-balance").assertIsDisplayed()
         rule.onNodeWithText("Lịch sử").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−55.000 ₫"))
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
 
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
         rule.onNodeWithText("Ghi giao dịch").performClick()
         rule.onNodeWithTag("entry-amount").performTextInput("10000")
         rule.onNodeWithText("Nói hoặc gõ khoản chi").performScrollTo().performClick()
@@ -54,7 +56,9 @@ class FinanceFlowTest {
         capture("filter")
         rule.onNodeWithText("Áp dụng").performClick()
         rule.onNodeWithText("0/3 giao dịch").assertIsDisplayed()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Không có giao dịch phù hợp"))
         rule.onNodeWithText("Không có giao dịch phù hợp").assertIsDisplayed()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Bỏ lọc"))
         rule.onNodeWithText("Bỏ lọc").performClick()
 
         rule.activityRule.scenario.recreate()
@@ -84,6 +88,7 @@ class FinanceFlowTest {
         rule.onNodeWithText("Lập kế hoạch").performClick()
         rule.onNodeWithTag("plan-reserve").performTextInput("600000")
         rule.onNodeWithText("Lưu kế hoạch").performClick()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("balance-title") and hasText("Thiếu")).fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("balance-title").assertTextEquals("Thiếu")
         rule.onNodeWithTag("available-balance").assertTextEquals("210.000 ₫").assertIsDisplayed()
         capture("shortfall")
@@ -106,6 +111,36 @@ class FinanceFlowTest {
         rule.onNodeWithTag("finance-page").performScrollToIndex(0)
         rule.onNodeWithText("Về Tổng quan").performClick()
         rule.onNodeWithTag("available-balance").assertTextEquals("310.000 ₫")
+
+        rule.onNodeWithText("Ví").performClick()
+        rule.onNodeWithText("Tiền mặt").performClick()
+        rule.onNodeWithText("Đổi tên ví").performClick()
+        rule.onNodeWithTag("wallet-name").performTextReplacement("Quỹ tiền mặt")
+        rule.onNodeWithText("Lưu ví").performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithTag("wallet-name").fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodesWithText("Quỹ tiền mặt").fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithText("Quỹ tiền mặt").performClick()
+        rule.onNodeWithText("Điều chỉnh số dư").performClick()
+        rule.onNodeWithTag("wallet-actual-balance").performScrollTo().performTextInput("0")
+        rule.onNodeWithTag("wallet-adjustment-reason").performScrollTo().performTextInput("Đối soát cuối ngày")
+        rule.onNodeWithText("Lưu điều chỉnh").assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(10_000) {
+            rule.onAllNodesWithTag("wallet-adjustment-reason").fetchSemanticsNodes().isEmpty() &&
+                rule.onAllNodesWithText("Tổng số dư 0 ₫").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        rule.onNodeWithText("Quỹ tiền mặt").performClick()
+        rule.onNodeWithText("Cất ví").assertIsEnabled().performClick()
+        rule.onNode(hasText("Cất ví") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        rule.waitUntil(10_000) { rule.onAllNodesWithText("Ví đã cất (1)").fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithText("Ví đã cất (1)").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Quỹ tiền mặt"))
+        rule.onNodeWithText("Quỹ tiền mặt").performClick()
+        rule.onNodeWithText("Xem lịch sử ví").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Đối soát cuối ngày"))
+        rule.onNodeWithText("Đối soát cuối ngày").assertIsDisplayed()
     }
 
     private fun capture(screen: String) {
