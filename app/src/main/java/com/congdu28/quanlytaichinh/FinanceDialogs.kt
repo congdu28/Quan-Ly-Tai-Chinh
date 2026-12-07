@@ -1,6 +1,5 @@
 package com.congdu28.quanlytaichinh
 
-import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -20,16 +19,15 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
-import java.util.Locale
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
 
 @Composable
 fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) {
@@ -157,11 +155,12 @@ internal fun AmountField(value: String, change: (String) -> Unit, label: String,
 internal fun FinanceField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier,
                           placeholder: (@Composable () -> Unit)? = null, suffix: (@Composable () -> Unit)? = null,
                           supportingText: (@Composable () -> Unit)? = null, minLines: Int = 1,
-                          textStyle: TextStyle = MaterialTheme.typography.bodyLarge, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+                          textStyle: TextStyle = MaterialTheme.typography.bodyLarge, keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+                          isError: Boolean = false) {
     val colors = MaterialTheme.colorScheme
     OutlinedTextField(value, change, modifier.fillMaxWidth(), label = { Text(label) }, placeholder = placeholder,
         suffix = suffix, supportingText = supportingText, minLines = minLines, singleLine = minLines == 1,
-        textStyle = textStyle, keyboardOptions = keyboardOptions, shape = RoundedCornerShape(17.dp),
+        textStyle = textStyle, keyboardOptions = keyboardOptions, isError = isError, shape = RoundedCornerShape(17.dp),
         colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surfaceVariant.copy(alpha = .64f),
             unfocusedContainerColor = colors.surfaceVariant.copy(alpha = .64f), unfocusedBorderColor = colors.outlineVariant))
 }
@@ -212,13 +211,7 @@ internal fun DateField(label: String, value: Long?, earliest: Long? = null, late
     FieldSelector(label, value?.let(::dateText) ?: "Chọn ngày", Icons.Default.DateRange) { selecting = true }
     if (selecting) {
         val initial = (value ?: LocalDate.now().toEpochDay()).coerceIn(earliest ?: Long.MIN_VALUE, latest ?: Long.MAX_VALUE)
-        val context = LocalContext.current
-        val configuration = LocalConfiguration.current
-        val vietnamese = remember(configuration) { Configuration(configuration).apply { setLocale(Locale.forLanguageTag("vi-VN")) } }
-        val dateContext = remember(context, vietnamese) { context.createConfigurationContext(vietnamese) }
-        CompositionLocalProvider(LocalConfiguration provides vietnamese, LocalContext provides dateContext) {
-            SelectDateSheet(label, initial, earliest, latest, { selecting = false }, change)
-        }
+        SelectDateSheet(label, initial, earliest, latest, { selecting = false }, change)
     }
 }
 
@@ -226,34 +219,51 @@ internal fun DateField(label: String, value: Long?, earliest: Long? = null, late
 @Composable
 private fun SelectDateSheet(label: String, initial: Long, earliest: Long?, latest: Long?, dismiss: () -> Unit, change: (Long) -> Unit) {
     val year = LocalDate.ofEpochDay(initial).year
-    val dates = remember(earliest, latest) {
+    val range = (earliest ?: Long.MIN_VALUE)..(latest ?: Long.MAX_VALUE)
+    var digits by rememberSaveable { mutableStateOf(dateText(initial).filter { it in '0'..'9' }) }
+    var showCalendar by rememberSaveable { mutableStateOf(false) }
+    val formatted = listOf(digits.take(2), digits.drop(2).take(2), digits.drop(4)).filter(String::isNotEmpty).joinToString("/")
+    val typed = if (digits.length == 8) try {
+        LocalDate.parse(formatted, DateInputFormat).toEpochDay().takeIf { it in range }
+    } catch (_: DateTimeParseException) { null } else null
+    val dates = remember(range) {
         object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long): Boolean {
-                val day = Math.floorDiv(utcTimeMillis, MillisPerDay)
-                return day in (earliest ?: Long.MIN_VALUE)..(latest ?: Long.MAX_VALUE)
-            }
+            override fun isSelectableDate(utcTimeMillis: Long) = Math.floorDiv(utcTimeMillis, MillisPerDay) in range
         }
     }
-    val preferInput = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.3f
-    val state = rememberDatePickerState(initialSelectedDateMillis = initial * MillisPerDay,
-        yearRange = minOf(year, 1900)..maxOf(year, 2100), selectableDates = dates,
-        initialDisplayMode = if (preferInput) DisplayMode.Input else DisplayMode.Picker)
+    val calendar = if (showCalendar) rememberDatePickerState(initialSelectedDateMillis = (typed ?: initial) * MillisPerDay,
+        yearRange = minOf(year, 1900)..maxOf(year, 2100), selectableDates = dates) else null
+    val selected = if (calendar == null) typed else calendar.selectedDateMillis?.let { Math.floorDiv(it, MillisPerDay) }
     FinanceSheet(onDismissRequest = dismiss, title = { Text(label) },
         text = {
             DialogFields {
-                DatePicker(state, modifier = Modifier.clip(RoundedCornerShape(18.dp)), title = null, headline = null,
-                    colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
+                if (calendar != null) {
+                    DatePicker(calendar, modifier = Modifier.clip(RoundedCornerShape(18.dp)), title = null, headline = null,
+                        showModeToggle = false, colors = DatePickerDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceVariant))
+                    FinanceSecondaryButton("Nhập ngày", {
+                        selected?.let { digits = dateText(it).filter { character -> character in '0'..'9' } }
+                        showCalendar = false
+                    })
+                } else {
+                    FinanceField(formatted, { digits = it.filter { character -> character in '0'..'9' }.take(8) },
+                        "Ngày (dd/mm/yyyy)", Modifier.testTag("date-input"), placeholder = { Text("dd/mm/yyyy") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = digits.length == 8 && typed == null,
+                        supportingText = if (digits.length == 8 && typed == null) ({ Text("Chọn ngày hợp lệ.") }) else null)
+                    FinanceSecondaryButton("Xem lịch", { showCalendar = true })
+                }
             }
         },
         confirmButton = {
-            Button(enabled = state.selectedDateMillis != null, onClick = {
-                state.selectedDateMillis?.let { change(Math.floorDiv(it, MillisPerDay)) }
+            Button(enabled = selected != null, onClick = {
+                selected?.let(change)
                 dismiss()
             }) { Text("Chọn ngày") }
         }, dismissButton = { TextButton(onClick = dismiss) { Text("Hủy") } })
 }
 
 private const val MillisPerDay = 86_400_000L
+private val DateInputFormat = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
 
 @Composable
 private fun FieldSelector(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, open: () -> Unit) {

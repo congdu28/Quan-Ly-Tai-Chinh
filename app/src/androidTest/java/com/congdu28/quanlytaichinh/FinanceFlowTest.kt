@@ -5,6 +5,7 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.time.LocalDate
 import org.junit.Rule
 import org.junit.Test
 
@@ -20,6 +21,7 @@ class FinanceFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Lưu giao dịch").fetchSemanticsNodes().isNotEmpty() }
         capture("entry")
         rule.onNodeWithText("Ngày giao dịch").performScrollTo().performClick()
+        rule.onNodeWithTag("date-input").assertTextContains(dateText(LocalDate.now().toEpochDay()))
         capture("date")
         rule.onNodeWithText("Chọn ngày").performClick()
         rule.onNodeWithTag("entry-amount").performScrollTo()
