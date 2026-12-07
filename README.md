@@ -16,6 +16,10 @@ v1.2 thêm **Quét VietQR từ ảnh** trong Tổng quan và Lịch sử. Chọn
 
 Từ v1.3, mở **Cài đặt → Cập nhật ứng dụng** để kiểm tra bản mới hoặc bật thông báo. App kiểm tra GitHub Releases khi mở và định kỳ khoảng bốn giờ khi có mạng. Android có thể dời lần kiểm tra nền. Chạm vào thông báo để mở mục cập nhật, tải APK và xác nhận cài đặt bằng trình cài đặt Android.
 
+v1.4 thiết kế lại giao diện theo phong cách kính mờ, gồm thanh điều hướng nổi, thẻ số dư rõ hơn, phím ghi nhanh và các biểu mẫu mở từ dưới màn hình. Giao diện sáng và tối theo cài đặt điện thoại.
+
+Khi thiết kế màn hình tiếp theo, dùng màu, kiểu chữ và bo góc từ `FinanceTheme`. Dùng lớp trong mờ cho điều hướng và nút nổi, dùng thẻ nền rõ cho số liệu. Các biểu mẫu dùng `FinanceField` và `FinanceSheet` để giữ cùng cách nhập và xác nhận, với vùng chạm tối thiểu 48 dp cho thao tác chính.
+
 ## Quy trình phát triển và kiểm thử
 
 1. Làm theo từng tính năng trên nhánh `codex/...` và viết kiểm thử cho nghiệp vụ có thể ảnh hưởng đến số dư.
@@ -37,6 +41,7 @@ Từ v1.3, mở **Cài đặt → Cập nhật ứng dụng** để kiểm tra b
 | `v1.1` | `1.1` | 2 | `Quan-Ly-Tai-Chinh-v1.1.apk` |
 | `v1.2` | `1.2` | 3 | `Quan-Ly-Tai-Chinh-v1.2.apk` |
 | `v1.3` | `1.3` | 4 | `Quan-Ly-Tai-Chinh-v1.3.apk` |
+| `v1.4` | `1.4` | 5 | `Quan-Ly-Tai-Chinh-v1.4.apk` |
 
 Tăng `versionCode` ở mỗi lần phát hành, kể cả bản vá, chẳng hạn `v1.1.1`. Để cài đè giữ dữ liệu, dùng cùng `applicationId` và cùng khóa ký kể từ bản đầu. Lưu khóa ký và mật khẩu bên ngoài Git và sao lưu keystore ở nơi an toàn.
 

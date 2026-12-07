@@ -1,17 +1,25 @@
 package com.congdu28.quanlytaichinh
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
@@ -19,9 +27,18 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
@@ -30,23 +47,8 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
 
-private val Pine = Color(0xFF153E33)
-private val Ink = Color(0xFF192D26)
-private val Paper = Color(0xFFF5F7F2)
-private val Mint = Color(0xFFDAEDDF)
-private val Gold = Color(0xFFF5E7BD)
-
 fun money(amount: Long): String = "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
 fun dateText(day: Long): String = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
-
-@Composable
-fun FinanceTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = lightColorScheme(
-        primary = Pine, onPrimary = Color.White, primaryContainer = Mint, onPrimaryContainer = Pine,
-        secondaryContainer = Mint, onSecondaryContainer = Pine, background = Paper, onBackground = Ink,
-        surface = Color.White, onSurface = Ink, surfaceVariant = Color(0xFFE7EEE8), onSurfaceVariant = Color(0xFF40554B)
-    ), content = content)
-}
 
 private enum class Page { HOME, HISTORY, WALLETS, SETTINGS }
 
@@ -56,13 +58,20 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
                         consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
                         installUpdate: () -> Unit) {
     if (locked) {
-        Box(Modifier.fillMaxSize().background(Paper).safeDrawingPadding().padding(24.dp), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(Icons.Default.Lock, null, Modifier.size(44.dp), tint = Pine)
-                Text("Ứng dụng đã khóa", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Text("Xác thực bằng phương thức đã thiết lập trên điện thoại.")
-                Button(onClick = unlock) { Text("Mở khóa") }
-                authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            FinanceBackdrop()
+            Box(Modifier.safeDrawingPadding().padding(22.dp).widthIn(max = 440.dp).fillMaxWidth()) {
+                FinanceCard {
+                    Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(15.dp)) {
+                        FinanceSymbol(Icons.Default.Lock, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                        Text("Ứng dụng đã khóa", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+                        Text("Xác thực bằng phương thức đã thiết lập trên điện thoại.", textAlign = TextAlign.Center,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = unlock, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Mở khóa") }
+                        authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
+                    }
+                }
             }
         }
         return
@@ -94,84 +103,83 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
         dialog = if (ledger.wallets.isEmpty()) "firstWallet" else "entry"
     }
     fun edit(entry: Entry) { selectedId = entry.id; dialog = "entry" }
-
-    Scaffold(
-        containerColor = Paper,
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar(containerColor = Color.White) {
-                listOf(
-                    Triple(Page.HOME, "Tổng quan", Icons.Default.Home),
-                    Triple(Page.HISTORY, "Lịch sử", Icons.AutoMirrored.Filled.List),
-                    Triple(Page.WALLETS, "Ví", Icons.Default.DateRange),
-                    Triple(Page.SETTINGS, "Cài đặt", Icons.Default.Settings)
-                ).forEach { (screen, label, icon) ->
-                    NavigationBarItem(selected = page == screen, onClick = { page = screen },
-                        icon = { Icon(icon, null) }, label = { Text(label) })
-                }
-            }
+    fun open(pageToOpen: Page) {
+        if (page != pageToOpen) {
+            page = pageToOpen
+            listState.requestScrollToItem(0)
         }
-    ) { insets ->
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().padding(insets).testTag("finance-page"),
-            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            when (page) {
-                Page.HOME -> {
-                    item { Heading("Tổng quan", "Tháng ${LocalDate.now().monthValue} · ${LocalDate.now().year}") }
-                    item { Overview(ledger, plan) { dialog = "plan" } }
-                    item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
-                    if (ledger.wallets.isNotEmpty()) item {
-                        QuickExpenseActions({ dialog = "quickExpense" }, pickVietQr, qrImport is VietQrImport.Reading)
-                    }
-                    item { MonthlyTotals(ledger) }
-                    item { SectionTitle("Giao dịch gần đây", if (ledger.entries.isEmpty()) null else "Xem tất cả") { page = Page.HISTORY } }
-                    if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Ghi một khoản thu hoặc chi để bắt đầu theo dõi.") }
-                    items(ledger.entries.take(4), key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
-                }
-                Page.HISTORY -> {
-                    item { Heading("Lịch sử", "${ledger.entries.size} giao dịch") }
-                    item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
-                    if (ledger.wallets.isNotEmpty()) item {
-                        QuickExpenseActions({ dialog = "quickExpense" }, pickVietQr, qrImport is VietQrImport.Reading)
-                    }
-                    if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Các khoản đã ghi sẽ xuất hiện ở đây.") }
-                    items(ledger.entries, key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
-                }
-                Page.WALLETS -> {
-                    item { Heading("Ví của bạn", "Tổng số dư ${money(ledger.total)}") }
-                    item { PrimaryAction("Thêm ví") { dialog = "wallet" } }
-                    if (ledger.wallets.isEmpty()) item { EmptyCard("Chưa có ví", "Tạo ví Tiền mặt hoặc Ngân hàng và nhập số dư hiện tại.") }
-                    items(ledger.wallets, key = { it.id }) { wallet ->
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text(wallet.name, fontWeight = FontWeight.SemiBold)
-                                Text(money(ledger.balances.getValue(wallet.id)), style = MaterialTheme.typography.titleLarge)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        FinanceBackdrop()
+        Scaffold(
+            containerColor = Color.Transparent,
+            contentColor = MaterialTheme.colorScheme.onBackground,
+            snackbarHost = { SnackbarHost(snackbar) },
+            bottomBar = { FloatingNavigation(page, ::open) }
+        ) { insets ->
+            val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
+            Box(Modifier.fillMaxSize().padding(start = insets.calculateStartPadding(direction),
+                end = insets.calculateEndPadding(direction), top = insets.calculateTopPadding()), contentAlignment = Alignment.TopCenter) {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("finance-page"),
+                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 15.dp, bottom = insets.calculateBottomPadding() + 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                ) {
+                    when (page) {
+                        Page.HOME -> {
+                            item { Heading("Tổng quan", "Tháng ${LocalDate.now().monthValue} · ${LocalDate.now().year}", Icons.Default.DateRange) }
+                            item { Overview(ledger, plan) { dialog = "plan" } }
+                            item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                            if (ledger.wallets.isNotEmpty()) item {
+                                QuickExpenseActions({ dialog = "quickExpense" }, pickVietQr, qrImport is VietQrImport.Reading)
+                            }
+                            item { MonthlyTotals(ledger) }
+                            item { SectionTitle("Giao dịch gần đây", if (ledger.entries.isEmpty()) null else "Xem tất cả") { open(Page.HISTORY) } }
+                            if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Ghi một khoản thu hoặc chi để bắt đầu theo dõi.") }
+                            items(ledger.entries.take(4), key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
+                        }
+                        Page.HISTORY -> {
+                            item { Heading("Lịch sử", "${ledger.entries.size} giao dịch", Icons.AutoMirrored.Filled.List) }
+                            item { PrimaryAction(if (ledger.wallets.isEmpty()) "Tạo ví đầu tiên" else "Ghi giao dịch", ::addEntry) }
+                            if (ledger.wallets.isNotEmpty()) item {
+                                QuickExpenseActions({ dialog = "quickExpense" }, pickVietQr, qrImport is VietQrImport.Reading)
+                            }
+                            if (ledger.entries.isEmpty()) item { EmptyCard("Chưa có giao dịch", "Các khoản đã ghi sẽ xuất hiện ở đây.") }
+                            items(ledger.entries, key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
+                        }
+                        Page.WALLETS -> {
+                            item { Heading("Ví của bạn", "Tổng số dư ${money(ledger.total)}") }
+                            item { PrimaryAction("Thêm ví") { dialog = "wallet" } }
+                            if (ledger.wallets.isEmpty()) item { EmptyCard("Chưa có ví", "Tạo ví Tiền mặt hoặc Ngân hàng và nhập số dư hiện tại.") }
+                            items(ledger.wallets, key = { it.id }) { wallet ->
+                                FinanceCard {
+                                    Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        FinanceSymbol(R.drawable.ic_wallet_outline, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Text(wallet.name, style = MaterialTheme.typography.titleMedium)
+                                            Text(money(ledger.balances.getValue(wallet.id)), style = MaterialTheme.typography.titleLarge)
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
-                }
-                Page.SETTINGS -> {
-                    item { Heading("Cài đặt", "Bảo mật và kế hoạch chi tiêu") }
-                    item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
-                    item {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                                Text("Khóa khi rời ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("Mở lại bằng sinh trắc học hoặc mã khóa Android.")
-                                OutlinedButton(onClick = toggleLock) { Text(if (lockEnabled) "Tắt khóa" else "Bật khóa") }
-                                authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        Page.SETTINGS -> {
+                            item { Heading("Cài đặt", "Bảo mật, cập nhật và kế hoạch", Icons.Default.Settings) }
+                            item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
+                            item {
+                                SettingsPanel(Icons.Default.Lock, "Khóa khi rời ứng dụng", "Mở lại bằng sinh trắc học hoặc mã khóa Android.") {
+                                    FinanceSecondaryButton(if (lockEnabled) "Tắt khóa" else "Bật khóa", toggleLock)
+                                    authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                }
                             }
-                        }
-                    }
-                    item {
-                        Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-                            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                                Text("Kỳ lương và khoản để dành", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text("${plan.payday?.let(::dateText) ?: "Chưa chọn ngày"} · ${money(plan.reserve)}")
-                                OutlinedButton(onClick = { dialog = "plan" }) { Text("Chỉnh sửa") }
+                            item {
+                                SettingsPanel(Icons.Default.DateRange, "Kỳ lương và khoản để dành",
+                                    "${plan.payday?.let(::dateText) ?: "Chưa chọn ngày"} · ${money(plan.reserve)}") {
+                                    FinanceSecondaryButton("Chỉnh sửa", { dialog = "plan" })
+                                }
                             }
                         }
                     }
@@ -204,7 +212,7 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
             }
         }
         "delete" -> ledger.entries.find { it.id == selectedId }?.let { entry ->
-            AlertDialog(onDismissRequest = { dialog = "entry" }, title = { Text("Xóa giao dịch này?") },
+            FinanceSheet(onDismissRequest = { dialog = "entry" }, title = { Text("Xóa giao dịch này?") },
                 text = { Text("Số dư các ví liên quan sẽ được cập nhật.") },
                 confirmButton = {
                     var busy by remember { mutableStateOf(false) }
@@ -217,7 +225,7 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
     }
     val dismissQr = { model.vietQrImport.value = VietQrImport.Idle }
     if (dialog == null) when (val result = qrImport) {
-        is VietQrImport.Issue -> AlertDialog(onDismissRequest = dismissQr, title = { Text("Chưa nhập được VietQR") },
+        is VietQrImport.Issue -> FinanceSheet(onDismissRequest = dismissQr, title = { Text("Chưa nhập được VietQR") },
             text = { Text(result.message) }, dismissButton = { TextButton(onClick = dismissQr) { Text("Đóng") } },
             confirmButton = { Button(onClick = { dismissQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
         is VietQrImport.Ready -> if (ledger.wallets.isNotEmpty()) {
@@ -235,70 +243,172 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
 
 @Composable
 private fun QuickExpenseActions(speak: () -> Unit, pickVietQr: () -> Unit, reading: Boolean) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedButton(onClick = speak, enabled = !reading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text("Nói hoặc gõ khoản chi")
+    if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        QuickAction("Nói hoặc gõ khoản chi", R.drawable.ic_mic_outline, speak, !reading, Modifier.fillMaxWidth())
+        QuickAction(if (reading) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh", R.drawable.ic_scan_outline, pickVietQr, !reading, Modifier.fillMaxWidth())
+    } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        QuickAction("Nói hoặc gõ khoản chi", R.drawable.ic_mic_outline, speak, !reading, Modifier.weight(1f))
+        QuickAction(if (reading) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh", R.drawable.ic_scan_outline, pickVietQr, !reading, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun QuickAction(label: String, icon: Int, action: () -> Unit, enabled: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 60.dp),
+        color = colors.surface.copy(alpha = if (LocalFinanceDark.current) .92f else .87f),
+        shape = RoundedCornerShape(19.dp), border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(29.dp).background(colors.primaryContainer, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                Icon(painterResource(icon), null, Modifier.size(17.dp), tint = colors.onPrimaryContainer)
+            }
+            Text(label, style = MaterialTheme.typography.labelMedium, color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
         }
-        OutlinedButton(onClick = pickVietQr, enabled = !reading, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-            Text(if (reading) "Đang đọc mã VietQR…" else "Quét VietQR từ ảnh")
-        }
     }
 }
 
 @Composable
-private fun Heading(title: String, subtitle: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-        Text(subtitle, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun PrimaryAction(label: String, action: () -> Unit) {
-    Button(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(16.dp)) {
-        Icon(Icons.Default.Add, null)
-        Spacer(Modifier.width(8.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-@Composable
-private fun Overview(ledger: Ledger, plan: BalancePlan, edit: () -> Unit) {
-    val today = LocalDate.now().toEpochDay()
-    val selectedPayday = plan.payday
-    Card(shape = RoundedCornerShape(26.dp), colors = CardDefaults.cardColors(containerColor = Pine, contentColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(22.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Có thể chi", style = MaterialTheme.typography.titleMedium, color = Mint)
-            Text(money(ledger.available(plan)), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-            Text(when {
-                selectedPayday == null -> "Chưa đặt ngày nhận lương"
-                selectedPayday < today -> "Kỳ lương đã qua · Cập nhật ngày mới"
-                else -> "Đến kỳ lương ${dateText(selectedPayday)}"
-            }, color = Mint)
-            HorizontalDivider(Modifier.padding(vertical = 4.dp), color = Color.White.copy(alpha = .3f))
-            Text("Số dư ${money(ledger.total)} · Để dành ${money(plan.reserve)}", color = Mint)
-            FilledTonalButton(onClick = edit, colors = ButtonDefaults.filledTonalButtonColors(containerColor = Mint)) {
-                Text(if (selectedPayday == null) "Đặt kỳ lương" else "Sửa kế hoạch")
+private fun FloatingNavigation(page: Page, navigate: (Page) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val tabs = listOf(Page.HOME to "Tổng quan", Page.HISTORY to "Lịch sử", Page.WALLETS to "Ví", Page.SETTINGS to "Cài đặt")
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 15.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
+        Surface(Modifier.widthIn(max = 510.dp).fillMaxWidth(), color = colors.surface.copy(alpha = if (LocalFinanceDark.current) .94f else .90f),
+            shape = RoundedCornerShape(27.dp), shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, if (LocalFinanceDark.current) colors.outlineVariant else Color.White)) {
+            Row(Modifier.fillMaxWidth().padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                tabs.forEach { (screen, label) ->
+                    val selected = page == screen
+                    val tone = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
+                    Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(21.dp))
+                        .background(if (selected) colors.primaryContainer else Color.Transparent)
+                        .selectable(selected, role = Role.Tab, onClick = { navigate(screen) }).padding(horizontal = 3.dp, vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
+                        when (screen) {
+                            Page.HOME -> Icon(Icons.Default.Home, null, Modifier.size(20.dp), tint = tone)
+                            Page.HISTORY -> Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(20.dp), tint = tone)
+                            Page.WALLETS -> Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(20.dp), tint = tone)
+                            Page.SETTINGS -> Icon(Icons.Default.Settings, null, Modifier.size(20.dp), tint = tone)
+                        }
+                        Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = tone,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MonthlyTotals(ledger: Ledger) {
-    val today = LocalDate.now()
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        TotalTile("Thu tháng này", ledger.monthTotal(EntryType.INCOME, today), Mint, Modifier.weight(1f))
-        TotalTile("Chi tháng này", ledger.monthTotal(EntryType.EXPENSE, today), Gold, Modifier.weight(1f))
+private fun Heading(title: String, subtitle: String, icon: ImageVector? = null) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineLarge, color = colors.onBackground)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+        }
+        icon?.let { FinanceSymbol(it, colors.surface.copy(alpha = .85f), colors.primary) }
     }
 }
 
 @Composable
-private fun TotalTile(label: String, amount: Long, color: Color, modifier: Modifier) {
-    Card(modifier = modifier, colors = CardDefaults.cardColors(containerColor = color, contentColor = Ink)) {
-        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(label, style = MaterialTheme.typography.bodyMedium)
-            Text(money(amount), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+private fun PrimaryAction(label: String, action: () -> Unit) {
+    Button(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(19.dp),
+        contentPadding = PaddingValues(12.dp), elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp)) {
+        Box(Modifier.size(29.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = .19f), CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Default.Add, null, Modifier.size(19.dp))
+        }
+        Spacer(Modifier.width(9.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun Overview(ledger: Ledger, plan: BalancePlan, edit: () -> Unit) {
+    val today = LocalDate.now().toEpochDay()
+    val selectedPayday = plan.payday
+    val faint = Color(0xFFE1E8FF)
+    Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 7.dp, color = Color(0xFF1B2756), contentColor = Color.White) {
+        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF18244C), Color(0xFF2B367B), Color(0xFF4146A5))))) {
+            Canvas(Modifier.matchParentSize()) {
+                val center = Offset(size.width * .96f, size.height * .03f)
+                drawCircle(Brush.radialGradient(listOf(Color(0xFF86A9FF).copy(alpha = .40f), Color.Transparent), center, size.width * .66f),
+                    radius = size.width * .66f, center = center)
+                val line = 1.dp.toPx()
+                drawCircle(Color.White.copy(alpha = .15f), size.width * .30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+                drawCircle(Color.White.copy(alpha = .11f), size.width * .38f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
+            }
+            Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Box(Modifier.size(30.dp).background(Color.White.copy(alpha = .17f), RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(17.dp), tint = Color.White)
+                    }
+                    Text("Có thể chi", style = MaterialTheme.typography.titleMedium, color = faint)
+                }
+                val amountText = money(ledger.available(plan))
+                Text(amountText, Modifier.testTag("available-balance"),
+                    style = if (amountText.length > 14) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall)
+                Text(when {
+                    selectedPayday == null -> "Chưa đặt ngày nhận lương"
+                    selectedPayday < today -> "Kỳ lương đã qua · Cập nhật ngày mới"
+                    else -> "Đến kỳ lương ${dateText(selectedPayday)}"
+                }, style = MaterialTheme.typography.bodyMedium, color = faint)
+                HorizontalDivider(Modifier.padding(vertical = 1.dp), color = Color.White.copy(alpha = .22f))
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    HeroMetric("Số dư", money(ledger.total), faint)
+                    HeroMetric("Để dành", money(plan.reserve), faint)
+                }
+                FilledTonalButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
+                    colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .17f), contentColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 13.dp, vertical = 7.dp)) {
+                    Icon(Icons.Default.DateRange, null, Modifier.size(17.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (selectedPayday == null) "Đặt kỳ lương" else "Sửa kế hoạch")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HeroMetric(label: String, value: String, faint: Color) {
+    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = faint)
+        Text(value, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun MonthlyTotals(ledger: Ledger) {
+    val today = LocalDate.now()
+    val income = ledger.monthTotal(EntryType.INCOME, today)
+    val expense = ledger.monthTotal(EntryType.EXPENSE, today)
+    if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        TotalTile("Thu tháng này", income, true)
+        TotalTile("Chi tháng này", expense, false)
+    } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+        TotalTile("Thu tháng này", income, true, Modifier.weight(1f))
+        TotalTile("Chi tháng này", expense, false, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun TotalTile(label: String, amount: Long, income: Boolean, modifier: Modifier = Modifier) {
+    val dark = LocalFinanceDark.current
+    val background = if (income) (if (dark) Color(0xFF25483F) else Color(0xFFE2F5EB)) else (if (dark) Color(0xFF503339) else Color(0xFFFFEDEA))
+    val highlight = if (income) (if (dark) Color(0xFFB3F3D7) else Color(0xFF116049)) else (if (dark) Color(0xFFFFC0B8) else Color(0xFF923E35))
+    FinanceCard(modifier) {
+        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(25.dp).background(background, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    Icon(if (income) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(17.dp), highlight)
+                }
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Text(money(amount), style = MaterialTheme.typography.titleMedium, color = highlight)
         }
     }
 }
@@ -313,10 +423,22 @@ private fun SectionTitle(title: String, action: String?, onClick: () -> Unit) {
 
 @Composable
 private fun EmptyCard(title: String, detail: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, fontWeight = FontWeight.SemiBold)
-            Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    SettingsPanel(Icons.AutoMirrored.Filled.List, title, detail) {}
+}
+
+@Composable
+internal fun SettingsPanel(icon: ImageVector, title: String, detail: String, content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    FinanceCard {
+        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
+                FinanceSymbol(icon, colors.primaryContainer, colors.onPrimaryContainer)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                }
+            }
+            content()
         }
     }
 }
@@ -330,11 +452,30 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
         EntryType.TRANSFER -> "$source → $target"
         else -> "${entry.type.label} · $source"
     }
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().clickable(onClickLabel = "Sửa giao dịch", onClick = edit).padding(16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(entry.note.ifEmpty { entry.category.ifEmpty { entry.type.label } }, fontWeight = FontWeight.SemiBold)
-            Text("$signed${money(entry.amount)}", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Pine)
-            Text("$detail · ${dateText(entry.day)}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalFinanceDark.current
+    val positive = if (dark) Color(0xFFB3F3D7) else Color(0xFF116049)
+    val amountTint = if (entry.type == EntryType.INCOME) positive else colors.onSurface
+    val symbol = when (entry.type) {
+        EntryType.INCOME -> Icons.Default.KeyboardArrowUp
+        EntryType.EXPENSE -> Icons.Default.KeyboardArrowDown
+        EntryType.TRANSFER -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+    }
+    val title = entry.note.ifEmpty { entry.category.ifEmpty { entry.type.label } }
+    FinanceCard {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Sửa giao dịch", onClick = edit).padding(13.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            FinanceSymbol(symbol, colors.secondaryContainer, colors.onSecondaryContainer)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (LocalDensity.current.fontScale > 1.3f) {
+                    Text(title, style = MaterialTheme.typography.titleMedium)
+                    Text("$signed${money(entry.amount)}", style = MaterialTheme.typography.titleMedium, color = amountTint)
+                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("$signed${money(entry.amount)}", style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End)
+                }
+                Text("$detail · ${dateText(entry.day)}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            }
         }
     }
 }

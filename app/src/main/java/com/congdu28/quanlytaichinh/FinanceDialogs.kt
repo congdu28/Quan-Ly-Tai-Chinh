@@ -1,16 +1,29 @@
 package com.congdu28.quanlytaichinh
 
-import android.app.DatePickerDialog
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
@@ -21,12 +34,12 @@ fun WalletDialog(dismiss: () -> Unit, save: (String, Long, () -> Unit) -> Unit) 
     var opening by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val amount = if (opening.isEmpty()) 0 else opening.toLongOrNull()
-    AlertDialog(
+    FinanceSheet(
+        allowDismiss = !busy,
         onDismissRequest = { if (!busy) dismiss() }, title = { Text("Thêm ví") },
         text = {
             DialogFields {
-                OutlinedTextField(name, { name = it.take(45) }, Modifier.fillMaxWidth().testTag("wallet-name"),
-                    label = { Text("Tên ví") }, placeholder = { Text("Ví dụ: Tiền mặt") }, singleLine = true)
+                FinanceField(name, { name = it.take(45) }, "Tên ví", Modifier.testTag("wallet-name"), placeholder = { Text("Ví dụ: Tiền mặt") })
                 AmountField(opening, { opening = it }, "Số dư ban đầu", Modifier.testTag("wallet-opening"))
                 Text("Để trống số dư nếu bắt đầu từ 0 ₫.", style = MaterialTheme.typography.bodySmall)
             }
@@ -46,7 +59,7 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan) -> Un
     var payday by rememberSaveable { mutableStateOf(plan.payday) }
     var reserve by rememberSaveable { mutableStateOf(plan.reserve.takeIf { it > 0 }?.toString().orEmpty()) }
     val today = LocalDate.now().toEpochDay()
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Kế hoạch đến kỳ lương") },
+    FinanceSheet(onDismissRequest = dismiss, title = { Text("Kế hoạch đến kỳ lương") },
         text = {
             DialogFields {
                 DateField("Ngày nhận lương", payday, earliest = today) { payday = it }
@@ -79,16 +92,19 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
     val amount = amountText.toLongOrNull()
     val transfer = type == EntryType.TRANSFER
     val valid = amount != null && amount in 1..MAX_AMOUNT && (!transfer || activeTarget != null)
-    AlertDialog(onDismissRequest = { if (!busy) dismiss() },
+    FinanceSheet(onDismissRequest = { if (!busy) dismiss() }, allowDismiss = !busy,
         title = { Text(when { qr != null -> "Kiểm tra khoản chi từ VietQR"; entry == null -> "Ghi giao dịch"; else -> "Sửa giao dịch" }) },
         text = {
             DialogFields {
                 if (qr != null) {
-                    Text("Người nhận ${qr.maskedRecipient} · Mã ngân hàng ${qr.bankCode}")
-                    Text("Hãy xác nhận số tiền thực tế sau khi thanh toán.")
-                    if (qr.amount == null) Text("Mã này để trống số tiền. Hãy nhập số tiền đã thanh toán.")
+                    Surface(color = MaterialTheme.colorScheme.primaryContainer, shape = RoundedCornerShape(16.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Người nhận ${qr.maskedRecipient} · Mã ngân hàng ${qr.bankCode}", style = MaterialTheme.typography.labelLarge)
+                            Text(if (qr.amount == null) "Nhập số tiền đã thanh toán." else "Xác nhận số tiền thực tế sau khi thanh toán.")
+                        }
+                    }
                 } else {
-                    Choice("Loại giao dịch", type, EntryType.entries, { it.label }) {
+                    EntryTypeSelector(type) {
                         type = it
                         category = it.categories.firstOrNull().orEmpty()
                     }
@@ -102,8 +118,7 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                     Choice("Danh mục", category, type.categories, { it }) { category = it }
                 }
                 DateField("Ngày giao dịch", day, latest = LocalDate.now().toEpochDay()) { day = it }
-                OutlinedTextField(note, { note = it.take(100) }, Modifier.fillMaxWidth(),
-                    label = { Text("Ghi chú (tùy chọn)") }, singleLine = true)
+                FinanceField(note, { note = it.take(100) }, "Ghi chú (tùy chọn)")
                 if (entry != null) TextButton(enabled = !busy, onClick = delete) {
                     Text("Xóa giao dịch", color = MaterialTheme.colorScheme.error)
                 }
@@ -122,30 +137,50 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
 @Composable
 internal fun DialogFields(content: @Composable ColumnScope.() -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+        verticalArrangement = Arrangement.spacedBy(11.dp), content = content)
 }
 
 @Composable
 internal fun AmountField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
-    OutlinedTextField(value, { input ->
+    FinanceField(value, { input ->
         if (input.all { it in '0'..'9' } && input.length <= 12) change(input)
-    }, modifier.fillMaxWidth(), label = { Text(label) }, suffix = { Text("₫") }, singleLine = true,
+    }, label, modifier, suffix = { Text("₫", style = MaterialTheme.typography.titleLarge) },
+        placeholder = { Text("0", style = MaterialTheme.typography.titleLarge) }, textStyle = MaterialTheme.typography.titleLarge,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
         supportingText = if (value.isNotEmpty()) ({ Text(money(value.toLongOrNull() ?: 0)) }) else null)
 }
 
 @Composable
-internal fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        Box(Modifier.fillMaxWidth()) {
-            OutlinedButton(onClick = { expanded = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text(current?.let(text) ?: "Chọn $label")
-            }
-            DropdownMenu(expanded, { expanded = false }) {
-                options.forEach { option ->
-                    DropdownMenuItem(text = { Text(text(option)) }, onClick = { select(option); expanded = false })
+internal fun FinanceField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier,
+                          placeholder: (@Composable () -> Unit)? = null, suffix: (@Composable () -> Unit)? = null,
+                          supportingText: (@Composable () -> Unit)? = null, minLines: Int = 1,
+                          textStyle: TextStyle = MaterialTheme.typography.bodyLarge, keyboardOptions: KeyboardOptions = KeyboardOptions.Default) {
+    val colors = MaterialTheme.colorScheme
+    OutlinedTextField(value, change, modifier.fillMaxWidth(), label = { Text(label) }, placeholder = placeholder,
+        suffix = suffix, supportingText = supportingText, minLines = minLines, singleLine = minLines == 1,
+        textStyle = textStyle, keyboardOptions = keyboardOptions, shape = RoundedCornerShape(17.dp),
+        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surfaceVariant.copy(alpha = .64f),
+            unfocusedContainerColor = colors.surfaceVariant.copy(alpha = .64f), unfocusedBorderColor = colors.outlineVariant))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun EntryTypeSelector(current: EntryType, select: (EntryType) -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Loại giao dịch", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
+        Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant) {
+            FlowRow(Modifier.fillMaxWidth().padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(EntryType.EXPENSE to "Chi", EntryType.INCOME to "Thu", EntryType.TRANSFER to "Chuyển ví").forEach { (type, label) ->
+                    val selected = current == type
+                    Surface(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
+                        .selectable(selected, role = Role.Tab, onClick = { select(type) }), shape = CircleShape,
+                        color = if (selected) colors.primaryContainer else colors.surfaceVariant) {
+                        Box(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+                            Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
@@ -153,19 +188,67 @@ internal fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) 
 }
 
 @Composable
+internal fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val width = maxWidth
+        FieldSelector(label, current?.let(text) ?: "Chọn $label", Icons.Default.KeyboardArrowDown) { expanded = true }
+        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.width(width), shape = RoundedCornerShape(18.dp),
+            containerColor = MaterialTheme.colorScheme.surface) {
+            options.forEach { option ->
+                DropdownMenuItem(text = { Text(text(option)) }, onClick = { select(option); expanded = false },
+                    trailingIcon = if (current == option) ({ Icon(Icons.Default.Check, "Đang chọn", tint = MaterialTheme.colorScheme.primary) }) else null)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun DateField(label: String, value: Long?, earliest: Long? = null, latest: Long? = null, change: (Long) -> Unit) {
-    val context = LocalContext.current
-    val zone = java.time.ZoneId.systemDefault()
-    Column(Modifier.fillMaxWidth()) {
-        Text(label, style = MaterialTheme.typography.labelLarge)
-        OutlinedButton(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp), onClick = {
-            val day = LocalDate.ofEpochDay((value ?: LocalDate.now().toEpochDay()).coerceIn(earliest ?: Long.MIN_VALUE, latest ?: Long.MAX_VALUE))
-            DatePickerDialog(context, { _, year, month, date ->
-                change(LocalDate.of(year, month + 1, date).toEpochDay())
-            }, day.year, day.monthValue - 1, day.dayOfMonth).apply {
-                earliest?.let { datePicker.minDate = LocalDate.ofEpochDay(it).atStartOfDay(zone).toInstant().toEpochMilli() }
-                latest?.let { datePicker.maxDate = LocalDate.ofEpochDay(it).atStartOfDay(zone).toInstant().toEpochMilli() }
-            }.show()
-        }) { Text(value?.let(::dateText) ?: "Chọn ngày") }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    FieldSelector(label, value?.let(::dateText) ?: "Chọn ngày", Icons.Default.DateRange) { selecting = true }
+    if (selecting) {
+        val initial = (value ?: LocalDate.now().toEpochDay()).coerceIn(earliest ?: Long.MIN_VALUE, latest ?: Long.MAX_VALUE)
+        val year = LocalDate.ofEpochDay(initial).year
+        val dates = remember(earliest, latest) {
+            object : SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean {
+                    val day = Math.floorDiv(utcTimeMillis, MillisPerDay)
+                    return day in (earliest ?: Long.MIN_VALUE)..(latest ?: Long.MAX_VALUE)
+                }
+            }
+        }
+        val preferInput = LocalConfiguration.current.screenWidthDp < 380 || LocalDensity.current.fontScale > 1.3f
+        val state = rememberDatePickerState(initialSelectedDateMillis = initial * MillisPerDay,
+            yearRange = minOf(year, 1900)..maxOf(year, 2100), selectableDates = dates,
+            initialDisplayMode = if (preferInput) DisplayMode.Input else DisplayMode.Picker)
+        FinanceSheet(onDismissRequest = { selecting = false }, title = { Text(label) },
+            text = { DialogFields { DatePicker(state, title = null, headline = null) } },
+            confirmButton = {
+                Button(enabled = state.selectedDateMillis != null, onClick = {
+                    state.selectedDateMillis?.let { change(Math.floorDiv(it, MillisPerDay)) }
+                    selecting = false
+                }) { Text("Chọn ngày") }
+            }, dismissButton = { TextButton(onClick = { selecting = false }) { Text("Hủy") } })
+    }
+}
+
+private const val MillisPerDay = 86_400_000L
+
+@Composable
+private fun FieldSelector(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, open: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
+        shape = RoundedCornerShape(17.dp), color = colors.surfaceVariant.copy(alpha = .64f),
+        border = BorderStroke(1.dp, colors.outlineVariant)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(value, style = MaterialTheme.typography.titleMedium)
+            }
+            Icon(icon, null, Modifier.size(21.dp), tint = colors.primary)
+        }
     }
 }

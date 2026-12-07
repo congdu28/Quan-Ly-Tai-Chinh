@@ -1,7 +1,10 @@
 package com.congdu28.quanlytaichinh
 
+import android.graphics.Bitmap
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
 import org.junit.Rule
 import org.junit.Test
 
@@ -15,11 +18,12 @@ class FinanceFlowTest {
         rule.onNodeWithText("Lưu ví").performClick()
 
         rule.waitUntil(10_000) { rule.onAllNodesWithText("Lưu giao dịch").fetchSemanticsNodes().isNotEmpty() }
+        capture("entry")
         rule.onNodeWithTag("entry-amount").performTextInput("55000")
         rule.onNodeWithText("Lưu giao dịch").performClick()
 
-        rule.waitUntil(10_000) { rule.onAllNodesWithText("445.000 ₫").fetchSemanticsNodes().isNotEmpty() }
-        rule.onNodeWithText("445.000 ₫").assertIsDisplayed()
+        rule.waitUntil(10_000) { rule.onAllNodes(hasTestTag("available-balance") and hasText("445.000 ₫")).fetchSemanticsNodes().isNotEmpty() }
+        rule.onNodeWithTag("available-balance").assertIsDisplayed()
         rule.onNodeWithText("Lịch sử").performClick()
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
 
@@ -36,9 +40,38 @@ class FinanceFlowTest {
         rule.waitUntil(10_000) { rule.onAllNodesWithText("3 giao dịch").fetchSemanticsNodes().isNotEmpty() }
         rule.onNodeWithTag("finance-page").performScrollToNode(hasText("−55.000 ₫"))
         rule.onNodeWithText("−55.000 ₫").assertIsDisplayed()
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
+        capture("history")
 
         rule.onNodeWithText("Cài đặt").performClick()
         rule.onNodeWithTag("finance-page").performScrollToNode(hasText("Cập nhật ứng dụng"))
         rule.onNodeWithText("Phiên bản đang dùng v${BuildConfig.VERSION_NAME}").assertIsDisplayed()
+        capture("settings")
+
+        rule.onNodeWithText("Ví").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
+        rule.onNodeWithText("Tiền mặt").assertIsDisplayed()
+        capture("wallets")
+
+        rule.onNodeWithText("Tổng quan").performClick()
+        rule.onNodeWithTag("finance-page").performScrollToIndex(0)
+        // Capture after the wallet and all three fixture transactions are displayed.
+        rule.onNodeWithTag("available-balance").assertTextEquals("390.000 ₫").assertIsDisplayed()
+        capture("home")
+    }
+
+    private fun capture(screen: String) {
+        rule.waitForIdle()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val bitmap = instrumentation.uiAutomation.takeScreenshot() ?: error("Unable to capture $screen")
+        try {
+            val directory = InstrumentationRegistry.getArguments().getString("additionalTestOutputDir")?.let(::File)
+                ?: instrumentation.targetContext.filesDir
+            check(directory.isDirectory || directory.mkdirs())
+            val output = File(directory, "preview-$screen.png")
+            output.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        } finally {
+            bitmap.recycle()
+        }
     }
 }

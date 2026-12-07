@@ -47,7 +47,8 @@ internal fun QuickExpenseDialog(
         drafts = drafts.toMutableList().also { it[index] = change(it[index]) }
     }
 
-    AlertDialog(
+    FinanceSheet(
+        allowDismiss = !busy,
         onDismissRequest = { if (!busy) dismiss() },
         title = { Text(if (reviewing) "Kiểm tra khoản chi" else "Nói hoặc gõ khoản chi") },
         text = {
@@ -55,16 +56,15 @@ internal fun QuickExpenseDialog(
                 if (!reviewing) {
                     Text("Ví dụ: Cơm 55k, gửi xe 10k, đều tiền mặt.")
                     SpeechInputButton { transcript -> input = transcript.take(500); issue = null }
-                    OutlinedTextField(input, { input = it.take(500); issue = null },
-                        Modifier.fillMaxWidth().testTag("quick-expense-input"), label = { Text("Nội dung khoản chi") }, minLines = 2)
+                    FinanceField(input, { input = it.take(500); issue = null }, "Nội dung khoản chi",
+                        Modifier.testTag("quick-expense-input"), minLines = 2)
                     issue?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 } else {
                     Choice("Ví cho các khoản này", currentWallet, wallets, Wallet::name) { walletId = it.id }
                     drafts.forEachIndexed { index, draft ->
                         HorizontalDivider()
                         Text("Khoản chi ${index + 1}", fontWeight = FontWeight.SemiBold)
-                        OutlinedTextField(draft.note, { value -> edit(index) { it.copy(note = value.take(100)) } },
-                            Modifier.fillMaxWidth(), label = { Text("Ghi chú") }, singleLine = true)
+                        FinanceField(draft.note, { value -> edit(index) { it.copy(note = value.take(100)) } }, "Ghi chú")
                         AmountField(draft.amount, { value -> edit(index) { it.copy(amount = value) } }, "Số tiền")
                         if (draft.amount.isBlank()) Text("Hãy kiểm tra và nhập số tiền.", color = MaterialTheme.colorScheme.error)
                         Choice("Danh mục", draft.category, EntryType.EXPENSE.categories, { it }) { value ->

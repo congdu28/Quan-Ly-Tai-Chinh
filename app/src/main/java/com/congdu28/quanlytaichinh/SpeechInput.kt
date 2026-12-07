@@ -11,7 +11,6 @@ import android.speech.SpeechRecognizer
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.LocalContext
@@ -95,16 +94,14 @@ internal fun SpeechInputButton(update: (String) -> Unit) {
     }
 
     if (onDevice || systemAvailable) {
-        OutlinedButton(onClick = {
+        FinanceSecondaryButton(if (recognizer == null) "Bật mic để nói" else "Hủy nghe", action = {
             if (recognizer != null) stop()
             else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) start()
             else permission.launch(Manifest.permission.RECORD_AUDIO)
-        }) { Text(if (recognizer == null) "Bật mic để nói" else "Hủy nghe") }
+        })
         if (recognizer != null) Text("Đang nghe tiếng Việt…")
         else if (!local) Text("Dịch vụ giọng nói của điện thoại có thể dùng internet.", style = MaterialTheme.typography.bodySmall)
-        if (local && systemAvailable && message != null) OutlinedButton(onClick = { useSystemService = true; message = null }) {
-            Text("Đổi sang dịch vụ của điện thoại")
-        }
+        if (local && systemAvailable && message != null) FinanceSecondaryButton("Đổi sang dịch vụ của điện thoại", { useSystemService = true; message = null })
     } else Text("Thiết bị chưa có dịch vụ giọng nói. Bạn có thể gõ khoản chi.")
     message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }

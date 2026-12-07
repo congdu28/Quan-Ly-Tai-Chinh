@@ -1,11 +1,12 @@
 package com.congdu28.quanlytaichinh
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -14,10 +15,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 internal fun UpdateSettingsCard(updates: UpdateModel, notificationsEnabled: Boolean,
                                 enableNotifications: () -> Unit, install: () -> Unit) {
     val status by updates.status.collectAsStateWithLifecycle()
-    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
-        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-            Text("Cập nhật ứng dụng", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Phiên bản đang dùng v${BuildConfig.VERSION_NAME}")
+    SettingsPanel(Icons.Default.Refresh, "Cập nhật ứng dụng", "Phiên bản đang dùng v${BuildConfig.VERSION_NAME}") {
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             when (val value = status) {
                 UpdateStatus.Idle -> Unit
                 UpdateStatus.Checking -> Text("Đang kiểm tra trên GitHub…")
@@ -38,8 +37,8 @@ internal fun UpdateSettingsCard(updates: UpdateModel, notificationsEnabled: Bool
                 }
                 is UpdateStatus.Error -> Text(value.message, color = MaterialTheme.colorScheme.error)
             }
-            OutlinedButton(onClick = { updates.check(force = true) },
-                enabled = status !is UpdateStatus.Checking && status !is UpdateStatus.Downloading) { Text("Kiểm tra bản mới") }
+            FinanceSecondaryButton("Kiểm tra bản mới", { updates.check(force = true) },
+                enabled = status !is UpdateStatus.Checking && status !is UpdateStatus.Downloading)
             if (notificationsEnabled) Text("Thông báo bản mới đã bật.")
             else {
                 Text("Bật thông báo để biết khi có bản mới.")

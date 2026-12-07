@@ -53,8 +53,8 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK),
-            navigationBarStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
+            statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
         model = ViewModelProvider(this)[FinanceModel::class.java]
         updates = ViewModelProvider(this)[UpdateModel::class.java]
