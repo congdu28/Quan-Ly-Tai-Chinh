@@ -88,19 +88,30 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan, () ->
 @Composable
 internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
                          qr: VietQr? = null, receipt: ReceiptDraft? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
-                         billPayment: Boolean = false, defaultWalletId: Long? = null, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
-    var type by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: EntryType.EXPENSE) }
-    var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount ?: receipt?.amount)?.toString().orEmpty()) }
+                         billPayment: Boolean = false, defaultWalletId: Long? = null,
+                         categoryCatalog: CategoryCatalog = CategoryCatalog(),
+                         prefill: Entry? = null,
+                         save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
+    val seed = entry ?: prefill
+    var type by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableStateOf(seed?.type ?: EntryType.EXPENSE) }
+    var amountText by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
+        mutableStateOf((seed?.amount ?: qr?.amount ?: receipt?.amount)?.toString().orEmpty())
+    }
     val resolvedDefault = resolveDefaultWalletId(wallets, defaultWalletId)
-    var walletId by rememberSaveable(entry?.id) {
+    var walletId by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
         mutableStateOf(entry?.walletId ?: resolvedDefault ?: if (receipt == null) wallets.first().id else wallets.singleOrNull()?.id)
     }
     var targetId by rememberSaveable(entry?.id) { mutableStateOf(entry?.targetId) }
-    var category by rememberSaveable(entry?.id) {
-        mutableStateOf(entry?.category ?: (qr?.note ?: receipt?.note)?.let(::suggestCategory) ?: EntryType.EXPENSE.categories.first())
+    val activeCategories = remember(categoryCatalog, type) { categoryCatalog.categoriesFor(type) }
+    var category by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
+        mutableStateOf(
+            seed?.category?.takeIf { it.isNotBlank() }
+                ?: (qr?.note ?: receipt?.note)?.let { categoryCatalog.suggestCategory(it, EntryType.EXPENSE) }
+                ?: categoryCatalog.categoriesFor(EntryType.EXPENSE).first()
+        )
     }
-    var note by rememberSaveable(entry?.id) { mutableStateOf(entry?.note ?: qr?.note ?: receipt?.note.orEmpty()) }
-    var day by rememberSaveable(entry?.id) { mutableLongStateOf(entry?.day ?: receipt?.day ?: LocalDate.now().toEpochDay()) }
+    var note by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableStateOf(seed?.note ?: qr?.note ?: receipt?.note.orEmpty()) }
+    var day by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableLongStateOf(seed?.day ?: receipt?.day ?: LocalDate.now().toEpochDay()) }
     var busy by remember { mutableStateOf(false) }
     val targets = wallets.filter { it.id != walletId }
     val activeTarget = targets.find { it.id == targetId } ?: targets.firstOrNull()
@@ -133,7 +144,7 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                     }
                     EntryTypeSelector(type, enabled = !reading) {
                         type = it
-                        category = it.categories.firstOrNull().orEmpty()
+                        category = categoryCatalog.categoriesFor(it).firstOrNull().orEmpty()
                     }
                 }
                 AmountField(amountText, { amountText = it }, "Số tiền", Modifier.testTag("entry-amount"))
@@ -144,7 +155,10 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                     if (activeTarget == null) Text("Tạo thêm một ví để chuyển tiền giữa các ví.")
                     else Choice("Ví nhận", activeTarget, targets, ::walletLabel) { targetId = it.id }
                 } else {
-                    Choice("Danh mục", category, type.categories, { it }) { category = it }
+                    val categoryOptions = remember(activeCategories, category) {
+                        if (category.isNotBlank() && category !in activeCategories) activeCategories + category else activeCategories
+                    }
+                    Choice("Danh mục", category, categoryOptions, { it }) { category = it }
                 }
                 DateField("Ngày giao dịch", day, latest = LocalDate.now().toEpochDay()) { day = it }
                 FinanceField(note, { note = it.take(100) }, "Ghi chú (tùy chọn)")

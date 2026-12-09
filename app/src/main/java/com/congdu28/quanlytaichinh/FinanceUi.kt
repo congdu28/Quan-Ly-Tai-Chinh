@@ -50,6 +50,7 @@ import java.util.Locale
 import kotlinx.coroutines.launch
 
 fun money(amount: Long): String = "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
+fun displayMoney(amount: Long, hidden: Boolean = false): String = if (hidden) "•••••• ₫" else money(amount)
 fun dateText(day: Long): String = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
 
 private enum class Page { HOME, HISTORY, WALLETS, BILLS, SETTINGS }
@@ -60,18 +61,22 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
                         pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean,
                         consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
                         installUpdate: () -> Unit, openBills: Boolean, consumeOpenBills: () -> Unit,
-                        billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit,
-                        pickReceipt: () -> Unit) {
+                        billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit,
+                        notificationAccessGranted: Boolean, openNotificationAccess: () -> Unit,
+                        pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val workspaceState = rememberSaveableStateHolder()
     val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
+    val hideBalances by model.hideBalances.collectAsStateWithLifecycle()
     if (locked) {
         AppLockScreen(lockConfig, authMessage, unlock, unlockWithPassword)
         return
     }
-    workspaceState.SaveableStateProvider("finance-workspace") {
-        FinanceWorkspace(model, authMessage, toggleLock, toggleBiometric, pickVietQr, updates, openUpdates, consumeOpenUpdates,
-            notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled, enableBillNotifications,
-            pickDataFile, pickReceipt)
+    CompositionLocalProvider(LocalHideBalances provides hideBalances) {
+        workspaceState.SaveableStateProvider("finance-workspace") {
+            FinanceWorkspace(model, authMessage, toggleLock, toggleBiometric, pickVietQr, updates, openUpdates, consumeOpenUpdates,
+                notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled,
+                enableBillNotifications, notificationAccessGranted, openNotificationAccess, pickDataFile, pickReceipt)
+        }
     }
 }
 
@@ -80,7 +85,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                              pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean, consumeOpenUpdates: () -> Unit,
                              notificationsEnabled: Boolean, enableNotifications: () -> Unit, installUpdate: () -> Unit,
                              openBills: Boolean, consumeOpenBills: () -> Unit, billNotificationsEnabled: Boolean,
-                             enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
+                             enableBillNotifications: () -> Unit, notificationAccessGranted: Boolean, openNotificationAccess: () -> Unit,
+                             pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val ledger = snapshot.ledger
     val activeWallets = remember(ledger.wallets) { ledger.activeWallets }
@@ -88,13 +94,18 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val today by model.today.collectAsStateWithLifecycle()
     val bills = snapshot.bills
     val categorySpending = remember(ledger, today) { ledger.monthlySpending(today) }
+    val sixMonthCashflow = remember(ledger, today) { ledger.sixMonthCashflow(today) }
     val spentByCategory = remember(categorySpending) { categorySpending.associate { it.category to it.current } }
     val pendingBills = remember(bills) { bills.filter { it.paidEntryId == null } }
     val paidBills = remember(bills) { bills.filter { it.paidEntryId != null }.asReversed() }
     val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
     val plan = snapshot.plan
     val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
+    val hideBalances by model.hideBalances.collectAsStateWithLifecycle()
     val appearance by model.appearance.collectAsStateWithLifecycle()
+    val categoryCatalog by model.categoryCatalog.collectAsStateWithLifecycle()
+    val autoCaptureEnabled by model.autoCaptureEnabled.collectAsStateWithLifecycle()
+    val pendingTransactions by model.pendingTransactions.collectAsStateWithLifecycle()
     val savedDefaultWalletId by model.defaultWalletId.collectAsStateWithLifecycle()
     val activeDefaultWalletId = remember(activeWallets, savedDefaultWalletId) {
         resolveDefaultWalletId(activeWallets, savedDefaultWalletId)
@@ -107,6 +118,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
+    var selectedPendingId by rememberSaveable { mutableStateOf<String?>(null) }
+    val selectedPending = pendingTransactions.find { it.id == selectedPendingId }
     var selectedWalletId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showArchivedWallets by rememberSaveable { mutableStateOf(false) }
     val selectedWallet = ledger.wallets.find { it.id == selectedWalletId }
@@ -117,7 +130,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         if (historyFilter.isActive) ledger.entries.filter(historyFilter::matches) else ledger.entries
     }
     val draftState = rememberSaveableStateHolder()
-    val draftKey = selectedId ?: "new-entry"
+    val draftKey = selectedId ?: selectedPendingId ?: "new-entry"
     val listState = rememberLazyListState()
     fun closeEntry() {
         draftState.removeState(draftKey)
@@ -125,6 +138,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         model.clearReceipt()
         dialog = null
         selectedId = null
+        selectedPendingId = null
     }
     LaunchedEffect(openUpdates) {
         if (openUpdates) {
@@ -221,8 +235,50 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                     when (page) {
                         Page.HOME -> {
                             item { Heading("Tổng quan", "Tháng ${today.monthValue} · ${today.year}", Icons.Default.DateRange) }
-                            item { Overview(ledger, plan, bills, today) { dialog = "plan" } }
+                            item {
+                                Overview(ledger, plan, bills, today, hideBalances,
+                                    toggleHide = { model.setHideBalances(!hideBalances) }) { dialog = "plan" }
+                            }
                             item { PrimaryAction(recordAction, ::addEntry) }
+                            if (pendingTransactions.isNotEmpty()) {
+                                item {
+                                    PendingTransactionsCard(
+                                        items = pendingTransactions,
+                                        defaultWalletName = (defaultWallet ?: activeWallets.firstOrNull())?.name,
+                                        canQuickSave = activeWallets.isNotEmpty(),
+                                        onQuickSave = { pending ->
+                                            val walletId = activeDefaultWalletId ?: activeWallets.firstOrNull()?.id ?: return@PendingTransactionsCard
+                                            model.save(
+                                                Entry(
+                                                    type = pending.type,
+                                                    amount = pending.amount,
+                                                    walletId = walletId,
+                                                    category = pending.category,
+                                                    note = pending.note,
+                                                    day = pending.day
+                                                )
+                                            ) { ok ->
+                                                if (ok) model.dismissPendingTransaction(pending.id)
+                                                notify(ok, "Đã lưu giao dịch từ ${pending.sourceApp}")
+                                            }
+                                        },
+                                        onEdit = { pending ->
+                                            if (activeWallets.isEmpty()) {
+                                                dialog = "firstWallet"
+                                            } else {
+                                                selectedId = null
+                                                selectedPendingId = pending.id
+                                                draftState.removeState(pending.id)
+                                                dialog = "entry"
+                                            }
+                                        },
+                                        onDismiss = { pending ->
+                                            model.dismissPendingTransaction(pending.id)
+                                            scope.launch { snackbar.showSnackbar("Đã bỏ qua thông báo") }
+                                        }
+                                    )
+                                }
+                            }
                             item { MonthlyTotals(ledger, today) }
                             item { FinanceSecondaryButton("Xem tổng kết tháng", { dialog = "monthlySpending" }) }
                             item { BillsShortcut(bills, today) { open(Page.BILLS) } }
@@ -261,7 +317,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             items(historyEntries, key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
                         }
                         Page.WALLETS -> {
-                            item { Heading("Ví của bạn", "Tổng số dư ${money(ledger.total)}") }
+                            item { Heading("Ví của bạn", "Tổng số dư ${displayMoney(ledger.total, hideBalances)}") }
                             item { PrimaryAction("Thêm ví") { dialog = "wallet" } }
                             if (activeWallets.isEmpty()) item {
                                 if (archivedWallets.isEmpty()) EmptyCard("Chưa có ví", "Tạo ví Tiền mặt hoặc Ngân hàng và nhập số dư hiện tại.")
@@ -305,18 +361,21 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                         }
                         Page.SETTINGS -> {
-                            item { Heading("Cài đặt", "Giao diện, bảo mật và dữ liệu", Icons.Default.Settings) }
+                            item { Heading("Cài đặt", "Giao diện, bảo mật và tự động hóa", Icons.Default.Settings) }
                             item { SettingsSectionLabel("Giao diện") }
                             item {
                                 AppearanceSettingsCard(appearance, model::updateAppearance) { dialog = "appearance" }
                             }
-                            item { SettingsSectionLabel("Bảo mật") }
+                            item { SettingsSectionLabel("Bảo mật & Riêng tư") }
                             item {
                                 SecuritySettingsCard(
                                     lockConfig = lockConfig,
+                                    hideBalances = hideBalances,
                                     authMessage = authMessage,
                                     onToggleLock = toggleLock,
                                     onToggleBiometric = toggleBiometric,
+                                    onUpdateTimeout = model::updateLockTimeout,
+                                    onToggleHideBalances = model::setHideBalances,
                                     onOpenPassword = { mode ->
                                         dialog = when (mode) {
                                             PasswordDialogMode.SET -> "passwordSet"
@@ -326,14 +385,26 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                     }
                                 )
                             }
+                            item { SettingsSectionLabel("Tự động hóa") }
+                            item {
+                                AutoCaptureSettingsCard(
+                                    enabled = autoCaptureEnabled,
+                                    accessGranted = notificationAccessGranted,
+                                    pendingCount = pendingTransactions.size,
+                                    onToggle = model::setAutoCaptureEnabled,
+                                    onOpenAccessSettings = openNotificationAccess
+                                )
+                            }
                             item { SettingsSectionLabel("Tài chính & Dữ liệu") }
                             item {
                                 FinanceDataSettingsCard(
                                     plan = plan,
                                     defaultWallet = defaultWallet,
                                     hasActiveWallets = activeWallets.isNotEmpty(),
+                                    customCategoryCount = categoryCatalog.custom.size,
                                     dataFileState = dataFileState,
                                     onSelectDefaultWallet = { dialog = "defaultWallet" },
+                                    onManageCategories = { dialog = "categories" },
                                     onEditPlan = { dialog = "plan" },
                                     onPickDataFile = pickDataFile
                                 )
@@ -419,6 +490,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             model.updatePlan(value) { ok -> release(); notify(ok, "Đã cập nhật kế hoạch") }
         }
         "appearance" -> AppearanceCustomizationSheet(appearance, model::updateAppearance, dismiss)
+        "categories" -> CustomCategoriesSheet(categoryCatalog, model::updateCategoryCatalog, dismiss)
         "passwordSet", "passwordChange", "passwordRemove" -> {
             val mode = when (dialog) {
                 "passwordChange" -> PasswordDialogMode.CHANGE
@@ -439,10 +511,10 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 dismiss = dismiss
             )
         }
-        "budgets" -> CategoryBudgetEditor(snapshot.budgets, dismiss) { budgets, release ->
+        "budgets" -> CategoryBudgetEditor(snapshot.budgets, dismiss, categoryCatalog = categoryCatalog) { budgets, release ->
             model.saveBudgets(budgets) { ok -> release(); notify(ok, "Đã lưu ngân sách") }
         }
-        "monthlySpending" -> MonthlySpendingSheet(today, categorySpending, dismiss)
+        "monthlySpending" -> MonthlySpendingSheet(today, categorySpending, sixMonthCashflow, dismiss)
         "billEditor" -> if (selectedBillId == null || (selectedBill != null && selectedBill.paidEntryId == null)) {
             BillEditor(selectedBill, dismiss, delete = { dialog = "billDelete" }) { bill, release ->
                 model.saveBill(bill) { ok -> release(); notify(ok, "Đã lưu hóa đơn") }
@@ -474,13 +546,13 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                     model.remove(entry) { ok -> busy = false; notify(ok, "Đã đưa hóa đơn về trạng thái chờ thanh toán") }
                 }) { Text("Hủy thanh toán") } })
         }
-        "historyFilter" -> HistoryFilterSheet(historyFilter, ledger.wallets, dismiss) {
+        "historyFilter" -> HistoryFilterSheet(historyFilter, ledger.wallets, dismiss, categoryCatalog = categoryCatalog) {
             historyFilter = it
             listState.requestScrollToItem(0)
             dismiss()
         }
         "quickExpense" -> if (activeWallets.isNotEmpty()) QuickExpenseDialog(activeWallets, { dialog = "entry" },
-            defaultWalletId = activeDefaultWalletId) { entries, release ->
+            defaultWalletId = activeDefaultWalletId, categoryCatalog = categoryCatalog) { entries, release ->
             model.saveExpenses(entries) { ok ->
                 release()
                 if (ok) closeEntry()
@@ -489,6 +561,16 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         }
         "entry" -> {
             val entry = entriesById[selectedId]
+            val pendingPrefill = selectedPending?.let { pending ->
+                Entry(
+                    type = pending.type,
+                    amount = pending.amount,
+                    walletId = activeDefaultWalletId ?: activeWallets.firstOrNull()?.id ?: 0L,
+                    category = pending.category,
+                    note = pending.note,
+                    day = pending.day
+                )
+            }
             val availableWallets = activeWallets + archivedWallets.filter { it.id == entry?.walletId || it.id == entry?.targetId }
             if (availableWallets.isNotEmpty() && (selectedId == null || entry != null)) {
                 when (val receipt = receiptImport) {
@@ -497,7 +579,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         dismissButton = { TextButton(onClick = model::clearReceipt) { Text("Quay lại") } },
                         confirmButton = { Button(onClick = { model.clearReceipt(); pickReceipt() }) { Text("Chọn ảnh khác") } })
                     is ReceiptImport.Ready -> EntryDialog(activeWallets, null, model::clearReceipt, receipt = receipt.draft,
-                        defaultWalletId = activeDefaultWalletId,
+                        defaultWalletId = activeDefaultWalletId, categoryCatalog = categoryCatalog,
                         save = { value, release ->
                             model.save(value) { ok ->
                                 release()
@@ -510,7 +592,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             text = { Text(result.message) }, dismissButton = { TextButton(onClick = model::clearVietQr) { Text("Quay lại") } },
                             confirmButton = { Button(onClick = { model.clearVietQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
                         is VietQrImport.Ready -> EntryDialog(activeWallets, null, model::clearVietQr, qr = result.qr,
-                            defaultWalletId = activeDefaultWalletId,
+                            defaultWalletId = activeDefaultWalletId, categoryCatalog = categoryCatalog,
                             save = { value, release ->
                                 model.save(value) { ok ->
                                     release()
@@ -521,16 +603,21 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         VietQrImport.Idle, VietQrImport.Reading -> draftState.SaveableStateProvider(draftKey) {
                             val readingQr = result == VietQrImport.Reading
                             val readingReceipt = receipt == ReceiptImport.Reading
-                            val inputOptions: (@Composable () -> Unit)? = if (entry == null) ({
+                            val inputOptions: (@Composable () -> Unit)? = if (entry == null && pendingPrefill == null) ({
                                 EntryInputActions({ dialog = "quickExpense" }, pickVietQr, pickReceipt, readingQr, readingReceipt)
                             }) else null
                             EntryDialog(availableWallets, entry, ::closeEntry, inputOptions = inputOptions, reading = readingQr || readingReceipt,
                                 billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
-                                defaultWalletId = activeDefaultWalletId,
+                                defaultWalletId = activeDefaultWalletId, categoryCatalog = categoryCatalog,
+                                prefill = pendingPrefill,
                                 save = { value, release ->
+                                    val pendingId = selectedPendingId
                                     model.save(value) { ok ->
                                         release()
-                                        if (ok) closeEntry()
+                                        if (ok) {
+                                            pendingId?.let(model::dismissPendingTransaction)
+                                            closeEntry()
+                                        }
                                         notify(ok, "Đã lưu giao dịch")
                                     }
                                 }, delete = { dialog = "delete" })
@@ -665,7 +752,8 @@ private fun PrimaryAction(label: String, action: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today: LocalDate, edit: () -> Unit) {
+private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today: LocalDate,
+                     hideBalances: Boolean, toggleHide: () -> Unit, edit: () -> Unit) {
     val summary = ledger.spendingSummary(plan, today, bills)
     val selectedPayday = plan.payday
     val hero = LocalFinanceHero.current
@@ -691,6 +779,12 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today
                         }
                         Text(summary.kind.title, Modifier.testTag("balance-title"), style = MaterialTheme.typography.labelLarge, color = faint)
                     }
+                    FilledTonalButton(onClick = toggleHide, modifier = Modifier.heightIn(min = 42.dp).testTag("toggle-hide-balances"),
+                        shape = CircleShape,
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .14f), contentColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
+                        Text(if (hideBalances) "Hiện" else "Ẩn", style = MaterialTheme.typography.labelMedium)
+                    }
                     FilledTonalButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .17f), contentColor = Color.White),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
@@ -701,7 +795,7 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today
                         })
                     }
                 }
-                val amountText = money(summary.amount)
+                val amountText = displayMoney(summary.amount, hideBalances)
                 Text(amountText, Modifier.testTag("available-balance"),
                     style = if (amountText.length > 14) MaterialTheme.typography.headlineLarge else MaterialTheme.typography.displaySmall)
                 if (selectedPayday != null) {
@@ -711,9 +805,9 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today
                 if (summary.kind != SpendingKind.TOTAL) {
                     HorizontalDivider(Modifier.padding(vertical = 1.dp), color = Color.White.copy(alpha = .22f))
                     FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HeroMetric("Số dư", money(ledger.total), faint)
-                        HeroMetric("Để dành", money(plan.reserve), faint)
-                        if (summary.heldBills > 0) HeroMetric("Hóa đơn", money(summary.heldBills), faint)
+                        HeroMetric("Số dư", displayMoney(ledger.total, hideBalances), faint)
+                        HeroMetric("Để dành", displayMoney(plan.reserve, hideBalances), faint)
+                        if (summary.heldBills > 0) HeroMetric("Hóa đơn", displayMoney(summary.heldBills, hideBalances), faint)
                     }
                     Text(when {
                         summary.kind == SpendingKind.SHORTFALL -> "Số tiền cần thêm để đủ các khoản cần giữ."
@@ -763,7 +857,7 @@ private fun TotalTile(label: String, amount: Long, income: Boolean, modifier: Mo
                 }
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(money(amount), style = MaterialTheme.typography.titleMedium, color = highlight)
+            Text(displayMoney(amount, LocalHideBalances.current), style = MaterialTheme.typography.titleMedium, color = highlight)
         }
     }
 }
@@ -809,7 +903,8 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
         EntryType.TRANSFER -> ""
         EntryType.ADJUSTMENT -> if (entry.amount < 0) "−" else "+"
     }
-    val formattedAmount = signed + money(kotlin.math.abs(entry.amount))
+    val hidden = LocalHideBalances.current
+    val formattedAmount = if (hidden) "•••••• ₫" else signed + money(kotlin.math.abs(entry.amount))
     val detail = when (entry.type) {
         EntryType.TRANSFER -> "$source → $target"
         else -> "${entry.type.label} · $source"

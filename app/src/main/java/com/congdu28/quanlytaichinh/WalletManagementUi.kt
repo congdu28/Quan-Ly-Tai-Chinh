@@ -43,7 +43,7 @@ internal fun WalletCard(wallet: Wallet, balance: Long, isDefault: Boolean = fals
                     Text(wallet.name, style = MaterialTheme.typography.titleMedium)
                     if (isDefault) StatusBadge("Ví chính", true)
                 }
-                Text(money(balance), style = MaterialTheme.typography.titleLarge)
+                Text(displayMoney(balance, LocalHideBalances.current), style = MaterialTheme.typography.titleLarge)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
         }

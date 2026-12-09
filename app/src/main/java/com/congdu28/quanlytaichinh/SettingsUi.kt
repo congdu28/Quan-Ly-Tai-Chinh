@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
@@ -52,12 +53,16 @@ internal fun StatusBadge(text: String, active: Boolean) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SecuritySettingsCard(
     lockConfig: AppLockConfig,
+    hideBalances: Boolean,
     authMessage: String?,
     onToggleLock: () -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
+    onUpdateTimeout: (LockTimeout) -> Unit,
+    onToggleHideBalances: (Boolean) -> Unit,
     onOpenPassword: (PasswordDialogMode) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
@@ -193,6 +198,61 @@ internal fun SecuritySettingsCard(
                     }
                 }
             }
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            // Row 4: Lock Timeout
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text("Tự khóa sau khi rời ứng dụng", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    LockTimeout.entries.forEach { option ->
+                        FilterChip(
+                            selected = lockConfig.timeout == option,
+                            onClick = { onUpdateTimeout(option) },
+                            label = { Text(option.label) },
+                            modifier = Modifier.testTag("lock-timeout-${option.name.lowercase()}")
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            // Row 5: Privacy Mode (Hide Balances)
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleHideBalances(!hideBalances) }
+                    .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Ẩn số dư trên màn hình", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Che số tiền thành •••••• ₫ để đảm bảo riêng tư nơi đông người",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = hideBalances,
+                    onCheckedChange = onToggleHideBalances,
+                    modifier = Modifier.testTag("privacy-hide-balances-switch")
+                )
+            }
         }
     }
 }
@@ -202,8 +262,10 @@ internal fun FinanceDataSettingsCard(
     plan: BalancePlan,
     defaultWallet: Wallet?,
     hasActiveWallets: Boolean,
+    customCategoryCount: Int,
     dataFileState: FinanceDataFileState,
     onSelectDefaultWallet: () -> Unit,
+    onManageCategories: () -> Unit,
     onEditPlan: () -> Unit,
     onPickDataFile: (FinanceFileAction) -> Unit
 ) {
@@ -250,6 +312,43 @@ internal fun FinanceDataSettingsCard(
                         tint = colors.onSurfaceVariant
                     )
                 }
+            }
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            // Row 0.5: Custom Categories
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onManageCategories)
+                    .padding(horizontal = pad, vertical = pad)
+                    .testTag("settings-custom-categories"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FinanceSymbol(Icons.AutoMirrored.Filled.List, colors.secondaryContainer, colors.onSecondaryContainer)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text("Danh mục thu / chi", style = MaterialTheme.typography.titleMedium)
+                        if (customCategoryCount > 0) StatusBadge("+$customCategoryCount riêng", true)
+                    }
+                    Text(
+                        "Tự thêm danh mục và từ khóa nhận diện cho giọng nói",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Quản lý danh mục",
+                    tint = colors.onSurfaceVariant
+                )
             }
 
             HorizontalDivider(

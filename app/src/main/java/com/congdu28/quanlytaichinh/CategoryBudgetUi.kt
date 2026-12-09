@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -23,6 +24,7 @@ internal fun CategoryBudgetsCard(
     edit: () -> Unit,
     openCategory: (String) -> Unit
 ) {
+    val hidden = LocalHideBalances.current
     FinanceCard {
         Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Ngân sách tháng", style = MaterialTheme.typography.titleLarge)
@@ -40,12 +42,12 @@ internal fun CategoryBudgetsCard(
                                 ratio >= .8 -> MaterialTheme.colorScheme.tertiary
                                 else -> MaterialTheme.colorScheme.primary
                             })
-                        Text("${money(spent)} / ${money(budget.amount)}")
+                        Text("${displayMoney(spent, hidden)} / ${displayMoney(budget.amount, hidden)}")
                         Text(when {
-                            remaining < 0 -> "Vượt ${money(-remaining)}"
+                            remaining < 0 -> "Vượt ${displayMoney(-remaining, hidden)}"
                             remaining == 0L -> "Đã dùng hết ngân sách"
-                            ratio >= .8 -> "Gần chạm giới hạn · Còn ${money(remaining)}"
-                            else -> "Còn ${money(remaining)}"
+                            ratio >= .8 -> "Gần chạm giới hạn · Còn ${displayMoney(remaining, hidden)}"
+                            else -> "Còn ${displayMoney(remaining, hidden)}"
                         })
                     }
                 }
@@ -59,10 +61,13 @@ internal fun CategoryBudgetsCard(
 internal fun CategoryBudgetEditor(
     budgets: List<CategoryBudget>,
     dismiss: () -> Unit,
+    categoryCatalog: CategoryCatalog = CategoryCatalog(),
     save: (List<CategoryBudget>, () -> Unit) -> Unit
 ) {
-    val categories = EntryType.EXPENSE.categories
-    var amounts by rememberSaveable {
+    val categories = remember(categoryCatalog, budgets) {
+        (categoryCatalog.categoriesFor(EntryType.EXPENSE) + budgets.map(CategoryBudget::category)).distinct()
+    }
+    var amounts by rememberSaveable(categories) {
         mutableStateOf<List<String>>(ArrayList(categories.map { category -> budgets.find { it.category == category }?.amount?.toString().orEmpty() }))
     }
     var busy by remember { mutableStateOf(false) }
@@ -83,21 +88,42 @@ internal fun CategoryBudgetEditor(
 }
 
 @Composable
-internal fun MonthlySpendingSheet(today: LocalDate, categories: List<CategorySpending>, dismiss: () -> Unit) {
+internal fun MonthlySpendingSheet(
+    today: LocalDate,
+    categories: List<CategorySpending>,
+    cashflow: List<MonthlyCashflow> = emptyList(),
+    dismiss: () -> Unit
+) {
     val first = today.withDayOfMonth(1)
     val previous = first.minusMonths(1)
     val previousThrough = previous.withDayOfMonth(minOf(today.dayOfMonth, previous.lengthOfMonth()))
-    val top = categories.filter { it.current > 0 }.take(3)
+    val totalSpent = categories.sumOf { it.current }
+    val shares = remember(categories) { buildCategoryShares(categories) }
     val biggestIncrease = categories.filter { it.change > 0 }.maxByOrNull { it.change }
+    val hidden = LocalHideBalances.current
     FinanceSheet(onDismissRequest = dismiss, title = { Text("Tổng kết tháng") },
         text = { DialogFields {
-            Text("${dateText(first.toEpochDay())} – ${dateText(today.toEpochDay())}")
-            Text("So với ${dateText(previous.toEpochDay())} – ${dateText(previousThrough.toEpochDay())}")
-            Text("Đã chi ${money(categories.sumOf { it.current })}", style = MaterialTheme.typography.titleMedium)
-            if (top.isEmpty()) Text("Chưa có khoản chi trong tháng này.")
-            top.forEach { Text("${it.category.ifBlank { "Chưa phân loại" }} · ${money(it.current)}") }
+            Text(
+                "${dateText(first.toEpochDay())} – ${dateText(today.toEpochDay())} · So với ${dateText(previous.toEpochDay())} – ${dateText(previousThrough.toEpochDay())}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text("Đã chi ${displayMoney(totalSpent, hidden)}", style = MaterialTheme.typography.titleMedium)
+            if (shares.isEmpty()) {
+                Text("Chưa có khoản chi trong tháng này.")
+            } else {
+                ExpenseDonutChart(shares, totalSpent)
+            }
             biggestIncrease?.let {
-                Text("${it.category.ifBlank { "Chi chưa phân loại" }} tăng nhiều nhất, thêm ${money(it.change)} so với cùng kỳ tháng trước.")
+                Text(
+                    "${it.category.ifBlank { "Chi chưa phân loại" }} tăng nhiều nhất, thêm ${displayMoney(it.change, hidden)} so với cùng kỳ tháng trước.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (cashflow.isNotEmpty()) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f))
+                SixMonthCashflowChart(cashflow)
             }
         } },
         dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } },

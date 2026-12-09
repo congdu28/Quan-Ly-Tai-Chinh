@@ -113,7 +113,7 @@ internal object FinanceBackup {
         }
         val budgets = root.objects("budgets") {
             CategoryBudget(getString("category"), integer("amount")).also {
-                require(it.category in EntryType.EXPENSE.categories && it.amount in 1..MAX_AMOUNT)
+                require(it.category.isNotBlank() && it.category.length <= 40 && it.amount in 1..MAX_AMOUNT)
             }
         }
         require(budgets.distinctBy(CategoryBudget::category).size == budgets.size)

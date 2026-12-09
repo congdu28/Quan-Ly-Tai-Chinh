@@ -222,9 +222,28 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot(plan = legacyPlan))
     val lockConfig = MutableStateFlow(AppLockConfig.load(preferences))
     val lockEnabled = MutableStateFlow(lockConfig.value.active)
+    val hideBalances = MutableStateFlow(preferences.getBoolean("hide_balances", false))
     val appearance = MutableStateFlow(AppearancePreferences.load(preferences))
     val defaultWalletId = MutableStateFlow(preferences.getLong("default_wallet_id", -1L).takeIf { it > 0L })
+    val categoryCatalog = MutableStateFlow(CategoryCatalog.load(preferences))
+    val autoCaptureEnabled = MutableStateFlow(PendingTransactionStore.isEnabled(preferences))
+    val pendingTransactions = MutableStateFlow(PendingTransactionStore.load(preferences))
     internal val today = MutableStateFlow(LocalDate.now())
+
+    private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == PendingTransactionStore.KEY_QUEUE) {
+            pendingTransactions.value = PendingTransactionStore.load(preferences)
+        }
+    }
+
+    init {
+        preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+    }
+
+    override fun onCleared() {
+        preferences.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        super.onCleared()
+    }
     internal val vietQrImport = MutableStateFlow<VietQrImport>(VietQrImport.Idle)
     internal val receiptImport = MutableStateFlow<ReceiptImport>(ReceiptImport.Idle)
     private val dataFileController = FinanceDataFiles(application, viewModelScope, ::readFinance, ::restoreFinance)
@@ -347,6 +366,34 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
             AppLockConfig.saveEnabled(preferences, false)
         }
         refreshLockConfig()
+    }
+
+    fun updateLockTimeout(timeout: LockTimeout) {
+        AppLockConfig.saveTimeout(preferences, timeout)
+        refreshLockConfig()
+    }
+
+    fun setHideBalances(hidden: Boolean) {
+        preferences.edit().putBoolean("hide_balances", hidden).apply()
+        hideBalances.value = hidden
+    }
+
+    fun updateCategoryCatalog(catalog: CategoryCatalog) {
+        CategoryCatalog.save(preferences, catalog)
+        categoryCatalog.value = catalog
+    }
+
+    fun setAutoCaptureEnabled(enabled: Boolean) {
+        PendingTransactionStore.setEnabled(preferences, enabled)
+        autoCaptureEnabled.value = enabled
+    }
+
+    fun dismissPendingTransaction(id: String) {
+        pendingTransactions.value = PendingTransactionStore.remove(preferences, id)
+    }
+
+    fun refreshPendingTransactions() {
+        pendingTransactions.value = PendingTransactionStore.load(preferences)
     }
 
     fun setAppPassword(password: String, enableLock: Boolean = true) {

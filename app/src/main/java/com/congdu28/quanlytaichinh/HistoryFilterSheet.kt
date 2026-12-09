@@ -13,11 +13,18 @@ import java.time.LocalDate
 private data class FilterChoice<T>(val value: T?, val label: String)
 
 @Composable
-internal fun HistoryFilterSheet(initial: HistoryFilter, wallets: List<Wallet>, dismiss: () -> Unit, apply: (HistoryFilter) -> Unit) {
+internal fun HistoryFilterSheet(
+    initial: HistoryFilter,
+    wallets: List<Wallet>,
+    dismiss: () -> Unit,
+    categoryCatalog: CategoryCatalog = CategoryCatalog(),
+    apply: (HistoryFilter) -> Unit
+) {
     var draft by rememberSaveable { mutableStateOf(initial) }
     val walletChoices = listOf(FilterChoice<Long>(null, "Tất cả ví")) + wallets.map { FilterChoice(it.id, walletLabel(it)) }
     val typeChoices = listOf(FilterChoice<EntryType>(null, "Tất cả loại")) + EntryType.entries.map { FilterChoice(it, it.label) }
-    val categories = draft.type?.categories ?: (EntryType.EXPENSE.categories + EntryType.INCOME.categories).distinct()
+    val categories = draft.type?.let(categoryCatalog::categoriesFor)
+        ?: (categoryCatalog.categoriesFor(EntryType.EXPENSE) + categoryCatalog.categoriesFor(EntryType.INCOME)).distinct()
     val categoryChoices = listOf(FilterChoice<String>(null, "Tất cả danh mục")) + categories.map { FilterChoice(it, it) }
     val today = LocalDate.now().toEpochDay()
     FinanceSheet(onDismissRequest = dismiss, title = { Text("Lọc giao dịch") },
@@ -28,7 +35,7 @@ internal fun HistoryFilterSheet(initial: HistoryFilter, wallets: List<Wallet>, d
                 }
                 Choice("Loại giao dịch", typeChoices.first { it.value == draft.type }, typeChoices, { it.label }) {
                     draft = draft.copy(type = it.value, category = draft.category?.takeIf { category ->
-                        it.value == null || category in it.value.categories
+                        it.value == null || category in categoryCatalog.categoriesFor(it.value)
                     })
                 }
                 if (categories.isNotEmpty()) Choice("Danh mục", categoryChoices.find { it.value == draft.category } ?: categoryChoices.first(),

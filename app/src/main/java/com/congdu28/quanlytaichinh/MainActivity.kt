@@ -8,6 +8,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.provider.Settings
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -42,6 +43,8 @@ class MainActivity : FragmentActivity() {
     private var openBills by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(false)
     private var billNotificationsEnabled by mutableStateOf(false)
+    private var notificationAccessGranted by mutableStateOf(false)
+    private var backgroundedAtMs: Long? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationsEnabled = UpdateNotifications.enabled(this)
         billNotificationsEnabled = BillNotifications.enabled(this)
@@ -115,13 +118,20 @@ class MainActivity : FragmentActivity() {
                 FinanceApp(model, locked, authMessage, { authenticate {} }, ::unlockWithPassword, ::toggleLock, ::toggleBiometric,
                     ::pickVietQr, updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() },
                     ::requestInstall, openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) },
-                    ::pickDataFile, ::pickReceipt)
+                    notificationAccessGranted, ::openNotificationAccess, ::pickDataFile, ::pickReceipt)
             }
         }
     }
 
     override fun onStart() {
         super.onStart()
+        val config = model.lockConfig.value
+        val pausedAt = backgroundedAtMs
+        if (config.active && pausedAt != null) {
+            val elapsed = SystemClock.elapsedRealtime() - pausedAt
+            if (shouldLockAfterBackground(elapsed, config.timeout)) locked = true
+            backgroundedAtMs = null
+        }
         updates.check()
     }
 
@@ -130,6 +140,8 @@ class MainActivity : FragmentActivity() {
         model.today.value = java.time.LocalDate.now()
         notificationsEnabled = UpdateNotifications.enabled(this)
         billNotificationsEnabled = BillNotifications.enabled(this)
+        notificationAccessGranted = BankNotificationListener.isAccessGranted(this)
+        model.refreshPendingTransactions()
         if (billNotificationsEnabled) BillNotifications.checkSoon(this)
     }
 
@@ -145,7 +157,23 @@ class MainActivity : FragmentActivity() {
 
     override fun onStop() {
         super.onStop()
-        if (model.lockEnabled.value) locked = true
+        val config = model.lockConfig.value
+        if (config.active) {
+            if (config.timeout == LockTimeout.IMMEDIATE) {
+                locked = true
+                backgroundedAtMs = null
+            } else {
+                backgroundedAtMs = SystemClock.elapsedRealtime()
+            }
+        }
+    }
+
+    private fun openNotificationAccess() {
+        try {
+            startActivity(BankNotificationListener.settingsIntent())
+        } catch (_: ActivityNotFoundException) {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        }
     }
 
     private fun unlockWithPassword(password: String): Boolean {

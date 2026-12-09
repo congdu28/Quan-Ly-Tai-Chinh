@@ -1,0 +1,49 @@
+package com.congdu28.quanlytaichinh
+
+import android.app.Notification
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.service.notification.StatusBarNotification
+
+class BankNotificationListener : NotificationListenerService() {
+    override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null || sbn.packageName == packageName) return
+        val prefs = applicationContext.getSharedPreferences("finance_settings", Context.MODE_PRIVATE)
+        if (!PendingTransactionStore.isEnabled(prefs)) return
+
+        val extras = sbn.notification?.extras ?: return
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+        val body = bigText?.takeIf { it.isNotBlank() } ?: text
+        val catalog = CategoryCatalog.load(prefs)
+
+        val parsed = BankNotificationParser.parse(
+            packageName = sbn.packageName,
+            title = title,
+            body = body,
+            timestampMs = sbn.postTime,
+            categoryCatalog = catalog
+        ) ?: return
+
+        PendingTransactionStore.enqueue(prefs, parsed)
+    }
+
+    companion object {
+        fun isAccessGranted(context: Context): Boolean {
+            val enabled = Settings.Secure.getString(
+                context.contentResolver,
+                "enabled_notification_listeners"
+            ) ?: return false
+            val target = ComponentName(context, BankNotificationListener::class.java)
+            return enabled.split(':').any { entry ->
+                ComponentName.unflattenFromString(entry) == target
+            }
+        }
+
+        fun settingsIntent(): Intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+    }
+}

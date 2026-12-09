@@ -27,7 +27,8 @@ internal fun suggestExpenses(
     input: String,
     wallets: List<Wallet>,
     today: LocalDate,
-    defaultWalletId: Long? = null
+    defaultWalletId: Long? = null,
+    categoryCatalog: CategoryCatalog = CategoryCatalog()
 ): ExpenseSuggestions {
     val parts = separator.split(Normalizer.normalize(input.trim(), Normalizer.Form.NFC)).filter { it.isNotBlank() }
     val walletsByName = wallets.groupBy { foldVietnamese(it.name) }
@@ -49,12 +50,12 @@ internal fun suggestExpenses(
             if (text.substring(start).isBlank() && phrases.all { (phrase, value) ->
                     phrase.any(Char::isLetter) && value != null && foldVietnamese(phrase) !in setOf("le", "linh")
                 }) {
-                return@flatMap phrases.map { (note, value) -> suggestion(note, value, today, walletId) }
+                return@flatMap phrases.map { (note, value) -> suggestion(note, value, today, walletId, categoryCatalog) }
             }
         }
         val amount = candidates.singleOrNull()
         val note = (amount?.let { text.removeRange(it.range) } ?: text).trim().replace(Regex("\\s+"), " ")
-        listOf(suggestion(note, amount?.value, today, walletId))
+        listOf(suggestion(note, amount?.value, today, walletId, categoryCatalog))
     }
     return ExpenseSuggestions(items)
 }
@@ -82,9 +83,15 @@ private fun parseExpenseClause(text: String, walletsByName: Map<String, List<Wal
     )
 }
 
-private fun suggestion(note: String, amount: Long?, today: LocalDate, walletId: Long?): ExpenseSuggestion {
+private fun suggestion(
+    note: String,
+    amount: Long?,
+    today: LocalDate,
+    walletId: Long?,
+    categoryCatalog: CategoryCatalog
+): ExpenseSuggestion {
     val day = if (foldVietnamese(note).contains("hom qua")) today.minusDays(1) else today
-    return ExpenseSuggestion(amount, note.take(100), suggestCategory(note), day.toEpochDay(), walletId)
+    return ExpenseSuggestion(amount, note.take(100), categoryCatalog.suggestCategory(note, EntryType.EXPENSE), day.toEpochDay(), walletId)
 }
 
 private data class AmountMatch(val range: IntRange, val value: Long?)

@@ -1,0 +1,222 @@
+package com.congdu28.quanlytaichinh
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun PendingTransactionsCard(
+    items: List<PendingTransaction>,
+    defaultWalletName: String?,
+    canQuickSave: Boolean,
+    onQuickSave: (PendingTransaction) -> Unit,
+    onEdit: (PendingTransaction) -> Unit,
+    onDismiss: (PendingTransaction) -> Unit
+) {
+    if (items.isEmpty()) return
+    val colors = MaterialTheme.colorScheme
+    val dark = LocalFinanceDark.current
+    val hidden = LocalHideBalances.current
+    val corners = LocalFinanceAppearance.current.corners
+
+    FinanceCard(Modifier.testTag("pending-transactions-card")) {
+        Column(
+            Modifier.fillMaxWidth().padding(15.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                FinanceSymbol(Icons.Default.Notifications, colors.primaryContainer, colors.onPrimaryContainer)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text("Giao dịch chờ duyệt", style = MaterialTheme.typography.titleMedium)
+                        StatusBadge("${items.size}", true)
+                    }
+                    Text(
+                        if (defaultWalletName != null) "Đọc từ thông báo · Lưu nhanh vào $defaultWalletName"
+                        else "Đọc từ thông báo ngân hàng / ví điện tử",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            items.take(4).forEach { item ->
+                val isIncome = item.type == EntryType.INCOME
+                val amountColor = if (isIncome) {
+                    if (dark) Color(0xFFB3F3D7) else Color(0xFF116049)
+                } else colors.onSurface
+                Surface(
+                    shape = RoundedCornerShape(corners.smallDp.dp),
+                    color = colors.surfaceContainerLow,
+                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f))
+                ) {
+                    Column(
+                        Modifier.fillMaxWidth().padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.Top,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    StatusBadge(item.sourceApp, false)
+                                    Text(
+                                        item.category.ifBlank { item.type.label },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                                Text(
+                                    item.note,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Text(
+                                (if (isIncome) "+" else "−") + displayMoney(item.amount, hidden),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = amountColor
+                            )
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = { onDismiss(item) }) { Text("Bỏ qua") }
+                            OutlinedButton(
+                                onClick = { onEdit(item) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                            ) { Text("Sửa") }
+                            Button(
+                                enabled = canQuickSave,
+                                onClick = { onQuickSave(item) },
+                                shape = CircleShape,
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                            ) { Text("Lưu nhanh") }
+                        }
+                    }
+                }
+            }
+            if (items.size > 4) {
+                Text(
+                    "Còn ${items.size - 4} thông báo khác sẽ hiển thị sau khi bạn duyệt.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun AutoCaptureSettingsCard(
+    enabled: Boolean,
+    accessGranted: Boolean,
+    pendingCount: Int,
+    onToggle: (Boolean) -> Unit,
+    onOpenAccessSettings: () -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
+    val pad = if (compact) 12.dp else 16.dp
+    FinanceCard {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        if (!accessGranted) onOpenAccessSettings() else onToggle(!enabled)
+                    }
+                    .padding(horizontal = pad, vertical = pad),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FinanceSymbol(Icons.Default.Notifications, colors.primaryContainer, colors.onPrimaryContainer)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Text("Đọc thông báo ngân hàng", style = MaterialTheme.typography.titleMedium)
+                        StatusBadge(
+                            if (enabled && accessGranted) "Đang bật" else if (accessGranted) "Đang tắt" else "Cần cấp quyền",
+                            enabled && accessGranted
+                        )
+                    }
+                    Text(
+                        "Tự nhận diện biến động số dư VCB, TCB, MB, BIDV, MoMo, ZaloPay… để duyệt lưu 1 chạm.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = enabled && accessGranted,
+                    onCheckedChange = { want ->
+                        if (want && !accessGranted) onOpenAccessSettings()
+                        else onToggle(want)
+                    },
+                    modifier = Modifier.testTag("auto-capture-switch")
+                )
+            }
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    "Xử lý 100% ngoại tuyến trên điện thoại, tự bỏ qua mã OTP & quảng cáo, không gửi thông báo ra ngoài.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FinanceSecondaryButton(
+                        if (accessGranted) "Quản lý quyền đọc thông báo" else "Cấp quyền đọc thông báo",
+                        onOpenAccessSettings,
+                        Modifier.testTag("open-notification-access")
+                    )
+                    if (pendingCount > 0) {
+                        StatusBadge("$pendingCount chờ duyệt", true)
+                    }
+                }
+            }
+        }
+    }
+}

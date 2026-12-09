@@ -7,10 +7,21 @@ import java.util.Base64
 import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.PBEKeySpec
 
+enum class LockTimeout(val millis: Long, val label: String) {
+    IMMEDIATE(0L, "Ngay lập tức"),
+    SECONDS_30(30_000L, "30 giây"),
+    MINUTES_1(60_000L, "1 phút"),
+    MINUTES_5(300_000L, "5 phút")
+}
+
+internal fun shouldLockAfterBackground(elapsedMs: Long, timeout: LockTimeout): Boolean =
+    timeout == LockTimeout.IMMEDIATE || elapsedMs >= timeout.millis
+
 data class AppLockConfig(
     val enabled: Boolean = false,
     val biometricEnabled: Boolean = true,
-    val hasPassword: Boolean = false
+    val hasPassword: Boolean = false,
+    val timeout: LockTimeout = LockTimeout.IMMEDIATE
 ) {
     val active: Boolean get() = enabled && (biometricEnabled || hasPassword)
 
@@ -26,16 +37,20 @@ data class AppLockConfig(
         private const val KEY_BIOMETRIC = "lock_biometric"
         private const val KEY_PASSWORD_HASH = "lock_password_hash"
         private const val KEY_PASSWORD_SALT = "lock_password_salt"
+        private const val KEY_TIMEOUT = "lock_timeout"
 
         fun load(preferences: SharedPreferences): AppLockConfig {
             val enabled = preferences.getBoolean(KEY_ENABLED, false)
             val hasPassword = !preferences.getString(KEY_PASSWORD_HASH, null).isNullOrBlank() &&
                 !preferences.getString(KEY_PASSWORD_SALT, null).isNullOrBlank()
             val biometricEnabled = preferences.getBoolean(KEY_BIOMETRIC, !hasPassword || enabled)
+            val timeoutName = preferences.getString(KEY_TIMEOUT, null)
+            val timeout = LockTimeout.entries.firstOrNull { it.name == timeoutName } ?: LockTimeout.IMMEDIATE
             return AppLockConfig(
                 enabled = enabled,
                 biometricEnabled = biometricEnabled,
-                hasPassword = hasPassword
+                hasPassword = hasPassword,
+                timeout = timeout
             )
         }
 
@@ -45,6 +60,10 @@ data class AppLockConfig(
 
         fun saveBiometricEnabled(preferences: SharedPreferences, enabled: Boolean) {
             preferences.edit().putBoolean(KEY_BIOMETRIC, enabled).apply()
+        }
+
+        fun saveTimeout(preferences: SharedPreferences, timeout: LockTimeout) {
+            preferences.edit().putString(KEY_TIMEOUT, timeout.name).apply()
         }
 
         fun savePassword(preferences: SharedPreferences, password: String) {

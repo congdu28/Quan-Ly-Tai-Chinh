@@ -22,6 +22,7 @@ internal fun QuickExpenseDialog(
     wallets: List<Wallet>,
     dismiss: () -> Unit,
     defaultWalletId: Long? = null,
+    categoryCatalog: CategoryCatalog = CategoryCatalog(),
     save: (List<Entry>, () -> Unit) -> Unit
 ) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -31,12 +32,13 @@ internal fun QuickExpenseDialog(
     var busy by remember { mutableStateOf(false) }
     var issue by rememberSaveable { mutableStateOf<String?>(null) }
     val reviewing = drafts.isNotEmpty()
+    val expenseCategories = remember(categoryCatalog) { categoryCatalog.categoriesFor(EntryType.EXPENSE) }
     val effectiveInput = remember(input, livePartial) {
         if (livePartial.isNotBlank()) mergeSpeechTranscript(input, livePartial) else input
     }
-    val liveSuggestions = remember(effectiveInput, wallets, defaultWalletId) {
+    val liveSuggestions = remember(effectiveInput, wallets, defaultWalletId, categoryCatalog) {
         if (effectiveInput.isBlank()) emptyList()
-        else suggestExpenses(effectiveInput, wallets, LocalDate.now(), defaultWalletId).items.take(8)
+        else suggestExpenses(effectiveInput, wallets, LocalDate.now(), defaultWalletId, categoryCatalog).items.take(8)
     }
     val canSave = drafts.all { draft -> wallets.any { it.id == draft.walletId } && (draft.amount.toLongOrNull() ?: 0) in 1..MAX_AMOUNT }
 
@@ -46,7 +48,7 @@ internal fun QuickExpenseDialog(
             input = textToParse
             livePartial = ""
         }
-        val suggestions = suggestExpenses(textToParse, wallets, LocalDate.now(), defaultWalletId)
+        val suggestions = suggestExpenses(textToParse, wallets, LocalDate.now(), defaultWalletId, categoryCatalog)
         if (suggestions.items.size > 8) {
             issue = "Hãy nhập tối đa 8 khoản mỗi lần."
             return
@@ -109,7 +111,7 @@ internal fun QuickExpenseDialog(
                         FinanceField(draft.note, { value -> edit(index) { it.copy(note = value.take(100)) } }, "Ghi chú")
                         AmountField(draft.amount, { value -> edit(index) { it.copy(amount = value) } }, "Số tiền")
                         if (draft.amount.isBlank()) Text("Hãy kiểm tra và nhập số tiền.", color = MaterialTheme.colorScheme.error)
-                        Choice("Danh mục", draft.category, EntryType.EXPENSE.categories, { it }) { value ->
+                        Choice("Danh mục", draft.category, expenseCategories, { it }) { value ->
                             edit(index) { it.copy(category = value) }
                         }
                         DateField("Ngày giao dịch", draft.day, latest = LocalDate.now().toEpochDay()) { value ->
