@@ -104,6 +104,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val appearance by model.appearance.collectAsStateWithLifecycle()
     val categoryCatalog by model.categoryCatalog.collectAsStateWithLifecycle()
     val autoCaptureEnabled by model.autoCaptureEnabled.collectAsStateWithLifecycle()
+    val autoCaptureAutoSave by model.autoCaptureAutoSave.collectAsStateWithLifecycle()
     val pendingTransactions by model.pendingTransactions.collectAsStateWithLifecycle()
     val savedDefaultWalletId by model.defaultWalletId.collectAsStateWithLifecycle()
     val activeDefaultWalletId = remember(activeWallets, savedDefaultWalletId) {
@@ -247,16 +248,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                         canQuickSave = activeWallets.isNotEmpty(),
                                         onQuickSave = { pending ->
                                             val walletId = activeDefaultWalletId ?: activeWallets.firstOrNull()?.id ?: return@PendingTransactionsCard
-                                            model.save(
-                                                Entry(
-                                                    type = pending.type,
-                                                    amount = pending.amount,
-                                                    walletId = walletId,
-                                                    category = pending.category,
-                                                    note = pending.note,
-                                                    day = pending.day
-                                                )
-                                            ) { ok ->
+                                            model.save(pending.toEntry(walletId)) { ok ->
                                                 if (ok) model.dismissPendingTransaction(pending.id)
                                                 notify(ok, "Đã lưu giao dịch từ ${pending.sourceApp}")
                                             }
@@ -394,8 +386,11 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                 AutoCaptureSettingsCard(
                                     enabled = autoCaptureEnabled,
                                     accessGranted = notificationAccessGranted,
+                                    autoSaveEnabled = autoCaptureAutoSave,
+                                    defaultWalletName = defaultWallet?.name,
                                     pendingCount = pendingTransactions.size,
                                     onToggle = model::setAutoCaptureEnabled,
+                                    onToggleAutoSave = model::setAutoCaptureAutoSave,
                                     onOpenAccessSettings = openNotificationAccess
                                 )
                             }

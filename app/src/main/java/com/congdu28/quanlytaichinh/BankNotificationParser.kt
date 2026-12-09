@@ -18,7 +18,24 @@ data class PendingTransaction(
     val day: Long,
     val createdAtMs: Long,
     val dedupKey: String
-)
+) {
+    fun toEntry(walletId: Long): Entry = Entry(
+        type = type,
+        amount = amount,
+        walletId = walletId,
+        category = category,
+        note = note,
+        day = day
+    )
+}
+
+internal fun selectAutoCaptureWalletId(wallets: List<Wallet>, preferredDefaultId: Long?): Long? =
+    resolveDefaultWalletId(wallets, preferredDefaultId) ?: wallets.firstOrNull { !it.archived }?.id
+
+internal fun appendDedupKey(existing: List<String>, key: String, maxSize: Int = 50): Pair<List<String>, Boolean> {
+    if (key in existing) return existing to false
+    return ((listOf(key) + existing).take(maxSize)) to true
+}
 
 internal data class KnownFinanceApp(val packagePrefix: String, val label: String)
 
@@ -148,7 +165,9 @@ internal object BankNotificationParser {
 
 internal object PendingTransactionStore {
     const val KEY_ENABLED = "auto_capture_notifications"
+    const val KEY_AUTO_SAVE = "auto_capture_auto_save"
     const val KEY_QUEUE = "pending_bank_transactions_json"
+    private const val KEY_RECENT_DEDUP = "pending_bank_dedup_keys_json"
     private const val MAX_ITEMS = 30
 
     fun isEnabled(preferences: SharedPreferences): Boolean =
@@ -156,6 +175,35 @@ internal object PendingTransactionStore {
 
     fun setEnabled(preferences: SharedPreferences, enabled: Boolean) {
         preferences.edit().putBoolean(KEY_ENABLED, enabled).apply()
+    }
+
+    fun isAutoSaveEnabled(preferences: SharedPreferences): Boolean =
+        preferences.getBoolean(KEY_AUTO_SAVE, false)
+
+    fun setAutoSaveEnabled(preferences: SharedPreferences, enabled: Boolean) {
+        preferences.edit().putBoolean(KEY_AUTO_SAVE, enabled).apply()
+    }
+
+    fun markSeenIfNew(preferences: SharedPreferences, dedupKey: String): Boolean = synchronized(this) {
+        val current = loadDedupKeys(preferences)
+        val (updated, added) = appendDedupKey(current, dedupKey)
+        if (!added) return false
+        preferences.edit().putString(KEY_RECENT_DEDUP, JSONArray(updated).toString()).apply()
+        true
+    }
+
+    private fun loadDedupKeys(preferences: SharedPreferences): List<String> {
+        val raw = preferences.getString(KEY_RECENT_DEDUP, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            buildList {
+                for (i in 0 until array.length()) {
+                    array.optString(i).takeIf { it.isNotBlank() }?.let(::add)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     fun load(preferences: SharedPreferences): List<PendingTransaction> {
@@ -189,12 +237,12 @@ internal object PendingTransactionStore {
         }
     }
 
-    fun enqueue(preferences: SharedPreferences, item: PendingTransaction): Boolean {
+    fun enqueue(preferences: SharedPreferences, item: PendingTransaction): Boolean = synchronized(this) {
         val current = load(preferences)
         if (current.any { it.dedupKey == item.dedupKey }) return false
         val updated = (listOf(item) + current).take(MAX_ITEMS)
         save(preferences, updated)
-        return true
+        true
     }
 
     fun remove(preferences: SharedPreferences, id: String): List<PendingTransaction> {

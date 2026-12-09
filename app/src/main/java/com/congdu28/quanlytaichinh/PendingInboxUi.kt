@@ -137,13 +137,17 @@ internal fun PendingTransactionsCard(
 internal fun AutoCaptureSettingsCard(
     enabled: Boolean,
     accessGranted: Boolean,
+    autoSaveEnabled: Boolean,
+    defaultWalletName: String?,
     pendingCount: Int,
     onToggle: (Boolean) -> Unit,
+    onToggleAutoSave: (Boolean) -> Unit,
     onOpenAccessSettings: () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
+    val active = enabled && accessGranted
     FinanceCard {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -160,22 +164,60 @@ internal fun AutoCaptureSettingsCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     SettingsTitleRow(
                         title = "Đọc thông báo ngân hàng",
-                        badge = if (enabled && accessGranted) "Đang bật" else if (accessGranted) "Đang tắt" else "Cần cấp quyền",
-                        badgeActive = enabled && accessGranted
+                        badge = if (active) "Đang bật" else if (accessGranted) "Đang tắt" else "Cần cấp quyền",
+                        badgeActive = active
                     )
                     Text(
-                        "Tự nhận diện biến động số dư VCB, TCB, MB, BIDV, MoMo, ZaloPay… để duyệt lưu 1 chạm.",
+                        "Tự nhận diện biến động số dư VCB, TCB, MB, BIDV, MoMo, ZaloPay… để ghi nhận giao dịch.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = enabled && accessGranted,
+                    checked = active,
                     onCheckedChange = { want ->
                         if (want && !accessGranted) onOpenAccessSettings()
                         else onToggle(want)
                     },
                     modifier = Modifier.testTag("auto-capture-switch")
+                )
+            }
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = active) { onToggleAutoSave(!autoSaveEnabled) }
+                    .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsTitleRow(
+                        title = "Tự động lưu giao dịch ngay",
+                        badge = if (active && autoSaveEnabled) "Tự lưu" else null,
+                        badgeActive = true,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                    )
+                    Text(
+                        if (defaultWalletName != null) {
+                            "Tự ghi thẳng vào ví $defaultWalletName, không cần mở app xác nhận."
+                        } else {
+                            "Tự ghi vào ví đang dùng đầu tiên (nên đặt Ví chính mặc định)."
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoSaveEnabled,
+                    enabled = active,
+                    onCheckedChange = onToggleAutoSave,
+                    modifier = Modifier.testTag("auto-capture-autosave-switch")
                 )
             }
 

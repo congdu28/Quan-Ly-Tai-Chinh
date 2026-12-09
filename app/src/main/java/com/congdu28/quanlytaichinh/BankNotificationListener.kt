@@ -7,8 +7,20 @@ import android.content.Intent
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 class BankNotificationListener : NotificationListenerService() {
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    override fun onDestroy() {
+        serviceScope.cancel()
+        super.onDestroy()
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName == packageName) return
         val prefs = applicationContext.getSharedPreferences("finance_settings", Context.MODE_PRIVATE)
@@ -29,7 +41,29 @@ class BankNotificationListener : NotificationListenerService() {
             categoryCatalog = catalog
         ) ?: return
 
-        PendingTransactionStore.enqueue(prefs, parsed)
+        if (!PendingTransactionStore.markSeenIfNew(prefs, parsed.dedupKey)) return
+
+        if (!PendingTransactionStore.isAutoSaveEnabled(prefs)) {
+            PendingTransactionStore.enqueue(prefs, parsed)
+            return
+        }
+
+        val appContext = applicationContext
+        serviceScope.launch {
+            val savedDefaultId = prefs.getLong("default_wallet_id", -1L).takeIf { it > 0L }
+            val db = FinanceDatabase.get(appContext)
+            val targetWalletId = runCatching {
+                selectAutoCaptureWalletId(db.finance().wallets(), savedDefaultId)
+            }.getOrNull()
+            val saved = if (targetWalletId != null) {
+                runCatching { db.saveLedgerEntry(parsed.toEntry(targetWalletId)) }.getOrDefault(false)
+            } else {
+                false
+            }
+            if (!saved) {
+                PendingTransactionStore.enqueue(prefs, parsed)
+            }
+        }
     }
 
     companion object {

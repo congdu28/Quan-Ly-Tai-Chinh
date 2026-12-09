@@ -2,6 +2,7 @@ package com.congdu28.quanlytaichinh
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
@@ -83,5 +84,50 @@ class FinanceV20FeaturesTest {
         val leapDay = LocalDate.of(2024, 2, 29)
         val leapYearReport = ledger.periodReport(StatsPeriod.YEAR, leapDay)
         assertEquals(LocalDate.of(2023, 2, 28), leapYearReport.previousEnd)
+    }
+
+    @Test fun autoCaptureSelectsWalletDeduplicatesAndConvertsToEntry() {
+        val archived = Wallet(id = 1, name = "Ví cũ", opening = 0, archived = true)
+        val cash = Wallet(id = 2, name = "Tiền mặt", opening = 0)
+        val bank = Wallet(id = 3, name = "Ngân hàng", opening = 0)
+
+        assertEquals(3L, selectAutoCaptureWalletId(listOf(archived, cash, bank), preferredDefaultId = 3L))
+        assertEquals(2L, selectAutoCaptureWalletId(listOf(archived, cash, bank), preferredDefaultId = 1L))
+        assertEquals(2L, selectAutoCaptureWalletId(listOf(archived, cash, bank), preferredDefaultId = null))
+        assertNull(selectAutoCaptureWalletId(listOf(archived), preferredDefaultId = 1L))
+        assertNull(selectAutoCaptureWalletId(emptyList(), preferredDefaultId = null))
+
+        val (firstList, addedFirst) = appendDedupKey(emptyList(), "k1", maxSize = 2)
+        assertTrue(addedFirst)
+        assertEquals(listOf("k1"), firstList)
+
+        val (dupList, addedDup) = appendDedupKey(firstList, "k1", maxSize = 2)
+        assertFalse(addedDup)
+        assertEquals(listOf("k1"), dupList)
+
+        val (secondList, addedSecond) = appendDedupKey(firstList, "k2", maxSize = 2)
+        assertTrue(addedSecond)
+        val (cappedList, addedThird) = appendDedupKey(secondList, "k3", maxSize = 2)
+        assertTrue(addedThird)
+        assertEquals(listOf("k3", "k2"), cappedList)
+
+        val pending = PendingTransaction(
+            id = "p1",
+            sourceApp = "Vietcombank",
+            type = EntryType.EXPENSE,
+            amount = 75_000L,
+            category = "Ăn uống",
+            note = "Vietcombank: Cơm trưa",
+            day = 20_000L,
+            createdAtMs = 1_000L,
+            dedupKey = "k3"
+        )
+        val entry = pending.toEntry(walletId = 3L)
+        assertEquals(EntryType.EXPENSE, entry.type)
+        assertEquals(75_000L, entry.amount)
+        assertEquals(3L, entry.walletId)
+        assertEquals("Ăn uống", entry.category)
+        assertEquals("Vietcombank: Cơm trưa", entry.note)
+        assertEquals(20_000L, entry.day)
     }
 }

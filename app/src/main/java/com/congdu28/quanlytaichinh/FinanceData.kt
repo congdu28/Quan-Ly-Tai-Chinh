@@ -227,6 +227,7 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     val defaultWalletId = MutableStateFlow(preferences.getLong("default_wallet_id", -1L).takeIf { it > 0L })
     val categoryCatalog = MutableStateFlow(CategoryCatalog.load(preferences))
     val autoCaptureEnabled = MutableStateFlow(PendingTransactionStore.isEnabled(preferences))
+    val autoCaptureAutoSave = MutableStateFlow(PendingTransactionStore.isAutoSaveEnabled(preferences))
     val pendingTransactions = MutableStateFlow(PendingTransactionStore.load(preferences))
     internal val today = MutableStateFlow(LocalDate.now())
 
@@ -393,6 +394,11 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     fun setAutoCaptureEnabled(enabled: Boolean) {
         PendingTransactionStore.setEnabled(preferences, enabled)
         autoCaptureEnabled.value = enabled
+    }
+
+    fun setAutoCaptureAutoSave(enabled: Boolean) {
+        PendingTransactionStore.setAutoSaveEnabled(preferences, enabled)
+        autoCaptureAutoSave.value = enabled
     }
 
     fun dismissPendingTransaction(id: String) {
