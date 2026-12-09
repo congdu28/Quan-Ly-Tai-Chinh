@@ -23,15 +23,21 @@ private val spokenUnit = Regex("(?iu)\\b(triệu|nghìn|ngàn|đồng)\\b")
 private val quantityWords = setOf("không", "một", "mốt", "hai", "ba", "bốn", "tư", "năm", "lăm", "sáu", "bảy", "tám", "chín", "mười", "mươi", "trăm", "lẻ", "linh")
 private val digitWords = mapOf("không" to 0, "một" to 1, "mốt" to 1, "hai" to 2, "ba" to 3, "bốn" to 4, "tư" to 4, "năm" to 5, "lăm" to 5, "sáu" to 6, "bảy" to 7, "tám" to 8, "chín" to 9)
 
-internal fun suggestExpenses(input: String, wallets: List<Wallet>, today: LocalDate): ExpenseSuggestions {
+internal fun suggestExpenses(
+    input: String,
+    wallets: List<Wallet>,
+    today: LocalDate,
+    defaultWalletId: Long? = null
+): ExpenseSuggestions {
     val parts = separator.split(Normalizer.normalize(input.trim(), Normalizer.Form.NFC)).filter { it.isNotBlank() }
     val walletsByName = wallets.groupBy { foldVietnamese(it.name) }
+    val fallbackWalletId = resolveDefaultWalletId(wallets, defaultWalletId) ?: wallets.singleOrNull()?.id
     val clauses = parts.map { parseExpenseClause(it.trim().trimEnd('.', '!', '?'), walletsByName) }
     val sharedName = clauses.filter { it.shared }.mapNotNull { it.walletName }.distinct().singleOrNull()
     val items = clauses.flatMap { (text, walletName, shared) ->
         if (text.isBlank()) return@flatMap emptyList()
         val name = if (shared) sharedName else walletName ?: sharedName
-        val walletId = wallets.singleOrNull()?.id ?: walletsByName[name]?.singleOrNull()?.id
+        val walletId = walletsByName[name]?.singleOrNull()?.id ?: fallbackWalletId
         val candidates = findAmounts(text).sortedBy { it.range.first }
         if (candidates.size > 1) {
             var start = 0

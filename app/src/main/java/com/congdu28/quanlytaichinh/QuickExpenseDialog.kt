@@ -21,6 +21,7 @@ private data class EditableExpense(val amount: String, val note: String, val cat
 internal fun QuickExpenseDialog(
     wallets: List<Wallet>,
     dismiss: () -> Unit,
+    defaultWalletId: Long? = null,
     save: (List<Entry>, () -> Unit) -> Unit
 ) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -33,9 +34,9 @@ internal fun QuickExpenseDialog(
     val effectiveInput = remember(input, livePartial) {
         if (livePartial.isNotBlank()) mergeSpeechTranscript(input, livePartial) else input
     }
-    val liveSuggestions = remember(effectiveInput, wallets) {
+    val liveSuggestions = remember(effectiveInput, wallets, defaultWalletId) {
         if (effectiveInput.isBlank()) emptyList()
-        else suggestExpenses(effectiveInput, wallets, LocalDate.now()).items.take(8)
+        else suggestExpenses(effectiveInput, wallets, LocalDate.now(), defaultWalletId).items.take(8)
     }
     val canSave = drafts.all { draft -> wallets.any { it.id == draft.walletId } && (draft.amount.toLongOrNull() ?: 0) in 1..MAX_AMOUNT }
 
@@ -45,7 +46,7 @@ internal fun QuickExpenseDialog(
             input = textToParse
             livePartial = ""
         }
-        val suggestions = suggestExpenses(textToParse, wallets, LocalDate.now())
+        val suggestions = suggestExpenses(textToParse, wallets, LocalDate.now(), defaultWalletId)
         if (suggestions.items.size > 8) {
             issue = "Hãy nhập tối đa 8 khoản mỗi lần."
             return

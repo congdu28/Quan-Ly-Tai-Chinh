@@ -88,11 +88,12 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan, () ->
 @Composable
 internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
                          qr: VietQr? = null, receipt: ReceiptDraft? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
-                         billPayment: Boolean = false, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
+                         billPayment: Boolean = false, defaultWalletId: Long? = null, save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
     var type by rememberSaveable(entry?.id) { mutableStateOf(entry?.type ?: EntryType.EXPENSE) }
     var amountText by rememberSaveable(entry?.id) { mutableStateOf((entry?.amount ?: qr?.amount ?: receipt?.amount)?.toString().orEmpty()) }
+    val resolvedDefault = resolveDefaultWalletId(wallets, defaultWalletId)
     var walletId by rememberSaveable(entry?.id) {
-        mutableStateOf(entry?.walletId ?: if (receipt == null) wallets.first().id else wallets.singleOrNull()?.id)
+        mutableStateOf(entry?.walletId ?: resolvedDefault ?: if (receipt == null) wallets.first().id else wallets.singleOrNull()?.id)
     }
     var targetId by rememberSaveable(entry?.id) { mutableStateOf(entry?.targetId) }
     var category by rememberSaveable(entry?.id) {

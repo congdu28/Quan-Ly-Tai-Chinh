@@ -104,10 +104,11 @@ internal fun BillEditor(bill: Bill?, dismiss: () -> Unit, delete: () -> Unit, sa
 
 @Composable
 internal fun BillPaymentSheet(bill: Bill, wallets: List<Wallet>, dismiss: () -> Unit,
+                              defaultWalletId: Long? = null,
                               pay: (Long, Long, Long, () -> Unit) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val today = LocalDate.now().toEpochDay()
-    var walletId by rememberSaveable { mutableStateOf(wallets.singleOrNull()?.id) }
+    var walletId by rememberSaveable { mutableStateOf(resolveDefaultWalletId(wallets, defaultWalletId) ?: wallets.singleOrNull()?.id) }
     var amount by rememberSaveable { mutableStateOf(bill.amount.toString()) }
     var paymentDay by rememberSaveable { mutableLongStateOf(today) }
     var busy by remember { mutableStateOf(false) }

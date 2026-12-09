@@ -206,6 +206,9 @@ data class Ledger(val wallets: List<Wallet> = emptyList(), val entries: List<Ent
 
 const val MAX_AMOUNT = 999_999_999_999L
 
+internal fun resolveDefaultWalletId(wallets: List<Wallet>, preferredId: Long?): Long? =
+    preferredId?.takeIf { id -> wallets.any { !it.archived && it.id == id } }
+
 class FinanceModel(application: Application) : AndroidViewModel(application) {
     private val database = FinanceDatabase.get(application)
     private val dao = database.finance()
@@ -217,8 +220,10 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     internal val snapshot = database.invalidationTracker.createFlow("Wallet", "Entry", "Bill", "SavedPlan", "CategoryBudget")
         .map { database.readFinance(legacyPlan) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot(plan = legacyPlan))
-    val lockEnabled = MutableStateFlow(preferences.getBoolean("biometric", false))
+    val lockConfig = MutableStateFlow(AppLockConfig.load(preferences))
+    val lockEnabled = MutableStateFlow(lockConfig.value.active)
     val appearance = MutableStateFlow(AppearancePreferences.load(preferences))
+    val defaultWalletId = MutableStateFlow(preferences.getLong("default_wallet_id", -1L).takeIf { it > 0L })
     internal val today = MutableStateFlow(LocalDate.now())
     internal val vietQrImport = MutableStateFlow<VietQrImport>(VietQrImport.Idle)
     internal val receiptImport = MutableStateFlow<ReceiptImport>(ReceiptImport.Idle)
@@ -267,7 +272,10 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     }
 
     internal fun setWalletArchived(walletId: Long, archived: Boolean, complete: (Boolean) -> Unit) =
-        mutate(complete) { database.setWalletArchived(walletId, archived) }
+        mutate({ ok ->
+            if (ok && archived && defaultWalletId.value == walletId) setDefaultWallet(null)
+            complete(ok)
+        }) { database.setWalletArchived(walletId, archived) }
 
     internal fun adjustWallet(walletId: Long, expected: Long, actual: Long, reason: String, complete: (Boolean) -> Unit) =
         mutate(complete) { database.adjustWallet(walletId, expected, actual, reason, LocalDate.now().toEpochDay()) }
@@ -326,13 +334,54 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         }
 
     fun updateLock(enabled: Boolean) {
-        preferences.edit().putBoolean("biometric", enabled).apply()
-        lockEnabled.value = enabled
+        AppLockConfig.saveEnabled(preferences, enabled)
+        if (enabled && !lockConfig.value.hasPassword && !lockConfig.value.biometricEnabled) {
+            AppLockConfig.saveBiometricEnabled(preferences, true)
+        }
+        refreshLockConfig()
+    }
+
+    fun updateBiometricLock(enabled: Boolean) {
+        AppLockConfig.saveBiometricEnabled(preferences, enabled)
+        if (!enabled && !lockConfig.value.hasPassword) {
+            AppLockConfig.saveEnabled(preferences, false)
+        }
+        refreshLockConfig()
+    }
+
+    fun setAppPassword(password: String, enableLock: Boolean = true) {
+        AppLockConfig.savePassword(preferences, password)
+        if (enableLock) AppLockConfig.saveEnabled(preferences, true)
+        refreshLockConfig()
+    }
+
+    fun removeAppPassword() {
+        AppLockConfig.clearPassword(preferences)
+        if (!lockConfig.value.biometricEnabled) {
+            AppLockConfig.saveEnabled(preferences, false)
+        }
+        refreshLockConfig()
+    }
+
+    fun verifyAppPassword(password: String): Boolean = AppLockConfig.verifyPassword(preferences, password)
+
+    private fun refreshLockConfig() {
+        val next = AppLockConfig.load(preferences)
+        lockConfig.value = next
+        lockEnabled.value = next.active
     }
 
     fun updateAppearance(value: AppearancePreferences) {
         AppearancePreferences.save(preferences, value)
         appearance.value = value
+    }
+
+    fun setDefaultWallet(walletId: Long?) {
+        preferences.edit().apply {
+            if (walletId == null || walletId <= 0L) remove("default_wallet_id")
+            else putLong("default_wallet_id", walletId)
+        }.apply()
+        defaultWalletId.value = walletId?.takeIf { it > 0L }
     }
 
     private fun write(complete: (Boolean) -> Unit, operation: suspend () -> Unit) = mutate(complete) { operation(); true }

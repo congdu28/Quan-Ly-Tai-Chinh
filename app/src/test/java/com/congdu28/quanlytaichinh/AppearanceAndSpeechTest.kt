@@ -2,8 +2,10 @@ package com.congdu28.quanlytaichinh
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
 
 class AppearanceAndSpeechTest {
     @Test fun resolveDarkHonorsThemeMode() {
@@ -39,5 +41,24 @@ class AppearanceAndSpeechTest {
         assertEquals("Cơm 45k, gửi xe 10k", mergeSpeechTranscript("Cơm 45k", "gửi xe 10k"))
         assertEquals("Cơm 45k, gửi xe 10k", mergeSpeechTranscript("Cơm 45k,", "gửi xe 10k"))
         assertEquals("Cơm 45k", mergeSpeechTranscript("Cơm 45k", "   "))
+    }
+
+    @Test fun defaultWalletResolvesActiveAndAppliesToQuickExpense() {
+        val cash = Wallet(id = 1, name = "Tiền mặt", opening = 0)
+        val bank = Wallet(id = 2, name = "Ngân hàng", opening = 0)
+        val archived = Wallet(id = 3, name = "Ví cũ", opening = 0, archived = true)
+        val wallets = listOf(cash, bank, archived)
+
+        assertEquals(2L, resolveDefaultWalletId(wallets, 2L))
+        assertNull(resolveDefaultWalletId(wallets, 3L))
+        assertNull(resolveDefaultWalletId(wallets, 99L))
+
+        val active = listOf(cash, bank)
+        val today = LocalDate.of(2026, 12, 9)
+        val defaulted = suggestExpenses("Cơm 45k, gửi xe 10k", active, today, defaultWalletId = bank.id)
+        assertEquals(listOf(bank.id, bank.id), defaulted.items.map { it.walletId })
+
+        val overridden = suggestExpenses("Cơm 45k bằng Tiền mặt, gửi xe 10k", active, today, defaultWalletId = bank.id)
+        assertEquals(listOf(cash.id, bank.id), overridden.items.map { it.walletId })
     }
 }

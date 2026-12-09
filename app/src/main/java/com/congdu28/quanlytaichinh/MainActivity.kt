@@ -112,9 +112,9 @@ class MainActivity : FragmentActivity() {
                 onDispose {}
             }
             FinanceTheme(appearance) {
-                FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr,
-                    updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() }, ::requestInstall,
-                    openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) },
+                FinanceApp(model, locked, authMessage, { authenticate {} }, ::unlockWithPassword, ::toggleLock, ::toggleBiometric,
+                    ::pickVietQr, updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() },
+                    ::requestInstall, openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) },
                     ::pickDataFile, ::pickReceipt)
             }
         }
@@ -148,7 +148,44 @@ class MainActivity : FragmentActivity() {
         if (model.lockEnabled.value) locked = true
     }
 
-    private fun toggleLock() = authenticate { model.updateLock(!model.lockEnabled.value) }
+    private fun unlockWithPassword(password: String): Boolean {
+        val ok = model.verifyAppPassword(password)
+        if (ok) {
+            locked = false
+            authMessage = null
+        }
+        return ok
+    }
+
+    private fun toggleLock() {
+        authMessage = null
+        val config = model.lockConfig.value
+        if (config.active) {
+            if (config.biometricEnabled && canUseDeviceBiometric()) {
+                authenticate { model.updateLock(false) }
+            } else {
+                model.updateLock(false)
+            }
+        } else {
+            when {
+                config.hasPassword -> model.updateLock(true)
+                canUseDeviceBiometric() -> authenticate { model.updateLock(true) }
+                else -> authMessage = "Điện thoại chưa có khóa màn hình. Hãy đặt mật khẩu ứng dụng bên dưới để bật khóa."
+            }
+        }
+    }
+
+    private fun toggleBiometric(enabled: Boolean) {
+        authMessage = null
+        if (enabled) {
+            authenticate { model.updateBiometricLock(true) }
+        } else {
+            model.updateBiometricLock(false)
+        }
+    }
+
+    private fun canUseDeviceBiometric(): Boolean =
+        BiometricManager.from(this).canAuthenticate(methods) == BiometricManager.BIOMETRIC_SUCCESS
 
     private fun pickDataFile(action: FinanceFileAction) {
         try {

@@ -29,14 +29,20 @@ import androidx.compose.ui.unit.dp
 internal fun walletLabel(wallet: Wallet): String = if (wallet.archived) "${wallet.name} (đã cất)" else wallet.name
 
 @Composable
-internal fun WalletCard(wallet: Wallet, balance: Long, manage: () -> Unit) {
+internal fun WalletCard(wallet: Wallet, balance: Long, isDefault: Boolean = false, manage: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     FinanceCard {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Quản lý ví", onClick = manage).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             FinanceSymbol(R.drawable.ic_wallet_outline, colors.primaryContainer, colors.onPrimaryContainer)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(wallet.name, style = MaterialTheme.typography.titleMedium)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Text(wallet.name, style = MaterialTheme.typography.titleMedium)
+                    if (isDefault) StatusBadge("Ví chính", true)
+                }
                 Text(money(balance), style = MaterialTheme.typography.titleLarge)
             }
             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.onSurfaceVariant)
@@ -46,12 +52,27 @@ internal fun WalletCard(wallet: Wallet, balance: Long, manage: () -> Unit) {
 
 @Composable
 internal fun WalletActionsSheet(
-    wallet: Wallet, balance: Long, dismiss: () -> Unit, rename: () -> Unit,
+    wallet: Wallet, balance: Long, isDefault: Boolean = false, dismiss: () -> Unit,
+    toggleDefault: () -> Unit = {}, rename: () -> Unit,
     history: () -> Unit, adjust: () -> Unit, toggleArchive: () -> Unit
 ) {
     FinanceSheet(onDismissRequest = dismiss, title = { Text(walletLabel(wallet)) }, text = {
         DialogFields {
             Text("Số dư hiện tại ${money(balance)}", style = MaterialTheme.typography.titleMedium)
+            if (!wallet.archived) {
+                if (isDefault) {
+                    Text(
+                        "Đang là ví chính mặc định — tự động chọn sẵn khi ghi chi tiêu.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                FinanceSecondaryButton(
+                    if (isDefault) "Bỏ đặt ví chính mặc định" else "Đặt làm ví chính mặc định",
+                    toggleDefault,
+                    Modifier.fillMaxWidth().testTag("toggle-default-wallet")
+                )
+            }
             FinanceSecondaryButton("Đổi tên ví", rename, Modifier.fillMaxWidth())
             FinanceSecondaryButton("Xem lịch sử ví", history, Modifier.fillMaxWidth())
             if (!wallet.archived) FinanceSecondaryButton("Điều chỉnh số dư", adjust, Modifier.fillMaxWidth())
@@ -60,6 +81,56 @@ internal fun WalletActionsSheet(
             if (!wallet.archived && balance != 0L) Text("Ví có thể cất khi số dư về 0 ₫.")
         }
     }, confirmButton = {}, dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } })
+}
+
+@Composable
+internal fun DefaultWalletPickerSheet(
+    wallets: List<Wallet>,
+    defaultWalletId: Long?,
+    onSelect: (Long?) -> Unit,
+    dismiss: () -> Unit
+) {
+    val activeDefault = resolveDefaultWalletId(wallets, defaultWalletId)
+    FinanceSheet(
+        onDismissRequest = dismiss,
+        title = { Text("Chọn ví chính mặc định") },
+        text = {
+            DialogFields {
+                Text(
+                    "Ví chính sẽ được chọn sẵn khi ghi khoản chi, nói khoản chi, quét hóa đơn hoặc thanh toán hóa đơn.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (wallets.isEmpty()) {
+                    Text("Hãy tạo ít nhất một ví đang dùng trước khi chọn ví chính.")
+                } else {
+                    wallets.forEach { wallet ->
+                        val selected = wallet.id == activeDefault
+                        FinanceCard {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(wallet.id) }
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(wallet.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                                if (selected) StatusBadge("Đang chọn", true)
+                            }
+                        }
+                    }
+                    if (activeDefault != null) {
+                        TextButton(
+                            onClick = { onSelect(null) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Bỏ chọn ví chính mặc định") }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } }
+    )
 }
 
 @Composable

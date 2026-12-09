@@ -56,41 +56,28 @@ private enum class Page { HOME, HISTORY, WALLETS, BILLS, SETTINGS }
 
 @Composable
 internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit,
-                        toggleLock: () -> Unit, pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean,
+                        unlockWithPassword: (String) -> Boolean, toggleLock: () -> Unit, toggleBiometric: (Boolean) -> Unit,
+                        pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean,
                         consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
                         installUpdate: () -> Unit, openBills: Boolean, consumeOpenBills: () -> Unit,
                         billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit,
                         pickReceipt: () -> Unit) {
     val workspaceState = rememberSaveableStateHolder()
+    val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
     if (locked) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            FinanceBackdrop()
-            Box(Modifier.safeDrawingPadding().padding(22.dp).widthIn(max = 440.dp).fillMaxWidth()) {
-                FinanceCard {
-                    Column(Modifier.fillMaxWidth().padding(26.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(15.dp)) {
-                        FinanceSymbol(Icons.Default.Lock, MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text("Ứng dụng đã khóa", style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
-                        Text("Xác thực bằng phương thức đã thiết lập trên điện thoại.", textAlign = TextAlign.Center,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Button(onClick = unlock, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) { Text("Mở khóa") }
-                        authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, textAlign = TextAlign.Center) }
-                    }
-                }
-            }
-        }
+        AppLockScreen(lockConfig, authMessage, unlock, unlockWithPassword)
         return
     }
     workspaceState.SaveableStateProvider("finance-workspace") {
-        FinanceWorkspace(model, authMessage, toggleLock, pickVietQr, updates, openUpdates, consumeOpenUpdates,
+        FinanceWorkspace(model, authMessage, toggleLock, toggleBiometric, pickVietQr, updates, openUpdates, consumeOpenUpdates,
             notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled, enableBillNotifications,
             pickDataFile, pickReceipt)
     }
 }
 
 @Composable
-private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLock: () -> Unit, pickVietQr: () -> Unit,
-                             updates: UpdateModel, openUpdates: Boolean, consumeOpenUpdates: () -> Unit,
+private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLock: () -> Unit, toggleBiometric: (Boolean) -> Unit,
+                             pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean, consumeOpenUpdates: () -> Unit,
                              notificationsEnabled: Boolean, enableNotifications: () -> Unit, installUpdate: () -> Unit,
                              openBills: Boolean, consumeOpenBills: () -> Unit, billNotificationsEnabled: Boolean,
                              enableBillNotifications: () -> Unit, pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
@@ -106,8 +93,15 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val paidBills = remember(bills) { bills.filter { it.paidEntryId != null }.asReversed() }
     val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
     val plan = snapshot.plan
-    val lockEnabled by model.lockEnabled.collectAsStateWithLifecycle()
+    val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
     val appearance by model.appearance.collectAsStateWithLifecycle()
+    val savedDefaultWalletId by model.defaultWalletId.collectAsStateWithLifecycle()
+    val activeDefaultWalletId = remember(activeWallets, savedDefaultWalletId) {
+        resolveDefaultWalletId(activeWallets, savedDefaultWalletId)
+    }
+    val defaultWallet = remember(activeWallets, activeDefaultWalletId) {
+        activeWallets.find { it.id == activeDefaultWalletId }
+    }
     val qrImport by model.vietQrImport.collectAsStateWithLifecycle()
     val receiptImport by model.receiptImport.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
@@ -274,7 +268,9 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                 else EmptyCard("Chưa có ví đang dùng", "Thêm ví mới hoặc dùng lại một ví đã cất.")
                             }
                             items(activeWallets, key = { it.id }) { wallet ->
-                                WalletCard(wallet, ledger.balances.getValue(wallet.id)) { manageWallet(wallet) }
+                                WalletCard(wallet, ledger.balances.getValue(wallet.id), isDefault = wallet.id == activeDefaultWalletId) {
+                                    manageWallet(wallet)
+                                }
                             }
                             if (archivedWallets.isNotEmpty()) {
                                 item { FinanceSecondaryButton(
@@ -309,38 +305,41 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                         }
                         Page.SETTINGS -> {
-                            item { Heading("Cài đặt", "Giao diện, bảo mật và kế hoạch", Icons.Default.Settings) }
+                            item { Heading("Cài đặt", "Giao diện, bảo mật và dữ liệu", Icons.Default.Settings) }
+                            item { SettingsSectionLabel("Giao diện") }
                             item {
                                 AppearanceSettingsCard(appearance, model::updateAppearance) { dialog = "appearance" }
                             }
+                            item { SettingsSectionLabel("Bảo mật") }
+                            item {
+                                SecuritySettingsCard(
+                                    lockConfig = lockConfig,
+                                    authMessage = authMessage,
+                                    onToggleLock = toggleLock,
+                                    onToggleBiometric = toggleBiometric,
+                                    onOpenPassword = { mode ->
+                                        dialog = when (mode) {
+                                            PasswordDialogMode.SET -> "passwordSet"
+                                            PasswordDialogMode.CHANGE -> "passwordChange"
+                                            PasswordDialogMode.REMOVE -> "passwordRemove"
+                                        }
+                                    }
+                                )
+                            }
+                            item { SettingsSectionLabel("Tài chính & Dữ liệu") }
+                            item {
+                                FinanceDataSettingsCard(
+                                    plan = plan,
+                                    defaultWallet = defaultWallet,
+                                    hasActiveWallets = activeWallets.isNotEmpty(),
+                                    dataFileState = dataFileState,
+                                    onSelectDefaultWallet = { dialog = "defaultWallet" },
+                                    onEditPlan = { dialog = "plan" },
+                                    onPickDataFile = pickDataFile
+                                )
+                            }
+                            item { SettingsSectionLabel("Ứng dụng") }
                             item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
-                            item {
-                                SettingsPanel(Icons.Default.Settings, "Sao lưu và xuất dữ liệu",
-                                    "Bản sao lưu JSON chứa dữ liệu tài chính. Hãy lưu tệp ở nơi riêng tư.") {
-                                    Button(enabled = !dataFileState.busy, onClick = { pickDataFile(FinanceFileAction.BACKUP) }) {
-                                        Text("Sao lưu dữ liệu")
-                                    }
-                                    OutlinedButton(enabled = !dataFileState.busy, onClick = { pickDataFile(FinanceFileAction.RESTORE) }) {
-                                        Text("Khôi phục từ tệp")
-                                    }
-                                    OutlinedButton(enabled = !dataFileState.busy, onClick = { pickDataFile(FinanceFileAction.CSV) }) {
-                                        Text("Xuất giao dịch CSV")
-                                    }
-                                    if (dataFileState.busy) Text("Đang xử lý tệp…")
-                                }
-                            }
-                            item {
-                                SettingsPanel(Icons.Default.Lock, "Khóa khi rời ứng dụng", "Mở lại bằng sinh trắc học hoặc mã khóa Android.") {
-                                    FinanceSecondaryButton(if (lockEnabled) "Tắt khóa" else "Bật khóa", toggleLock)
-                                    authMessage?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                                }
-                            }
-                            item {
-                                SettingsPanel(Icons.Default.DateRange, "Kỳ lương và khoản để dành",
-                                    "${plan.payday?.let(::dateText) ?: "Chưa chọn ngày"} · ${money(plan.reserve)}") {
-                                    FinanceSecondaryButton("Chỉnh sửa", { dialog = "plan" })
-                                }
-                            }
                         }
                     }
                 }
@@ -370,7 +369,13 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
         "walletActions" -> selectedWallet?.let { wallet ->
-            WalletActionsSheet(wallet, ledger.balances.getValue(wallet.id), dismiss,
+            val isDefault = wallet.id == activeDefaultWalletId
+            WalletActionsSheet(wallet, ledger.balances.getValue(wallet.id), isDefault = isDefault, dismiss = dismiss,
+                toggleDefault = {
+                    val nextId = if (isDefault) null else wallet.id
+                    model.setDefaultWallet(nextId)
+                    notify(true, if (nextId != null) "Đã đặt ${wallet.name} làm ví chính mặc định" else "Đã bỏ đặt ví chính mặc định")
+                },
                 rename = { dialog = "walletRename" },
                 history = {
                     historyFilter = HistoryFilter(walletId = wallet.id)
@@ -379,6 +384,11 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 },
                 adjust = { dialog = "walletAdjust" }, toggleArchive = { dialog = "walletArchive" })
         }
+        "defaultWallet" -> DefaultWalletPickerSheet(activeWallets, activeDefaultWalletId, onSelect = { walletId ->
+            model.setDefaultWallet(walletId)
+            val chosen = activeWallets.find { it.id == walletId }
+            notify(true, if (chosen != null) "Đã đặt ${chosen.name} làm ví chính mặc định" else "Đã bỏ đặt ví chính mặc định")
+        }, dismiss = dismiss)
         "walletRename" -> selectedWallet?.let { wallet ->
             WalletDialog({ dialog = "walletActions" }, wallet) { name, _, release ->
                 model.renameWallet(wallet.id, name) { ok -> release(); notify(ok, "Đã đổi tên ví") }
@@ -409,6 +419,26 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             model.updatePlan(value) { ok -> release(); notify(ok, "Đã cập nhật kế hoạch") }
         }
         "appearance" -> AppearanceCustomizationSheet(appearance, model::updateAppearance, dismiss)
+        "passwordSet", "passwordChange", "passwordRemove" -> {
+            val mode = when (dialog) {
+                "passwordChange" -> PasswordDialogMode.CHANGE
+                "passwordRemove" -> PasswordDialogMode.REMOVE
+                else -> PasswordDialogMode.SET
+            }
+            AppPasswordSheet(
+                mode = mode,
+                verifyCurrent = model::verifyAppPassword,
+                onSave = { password ->
+                    model.setAppPassword(password, enableLock = true)
+                    notify(true, if (mode == PasswordDialogMode.SET) "Đã đặt mật khẩu ứng dụng" else "Đã cập nhật mật khẩu ứng dụng")
+                },
+                onRemove = {
+                    model.removeAppPassword()
+                    notify(true, "Đã xóa mật khẩu ứng dụng")
+                },
+                dismiss = dismiss
+            )
+        }
         "budgets" -> CategoryBudgetEditor(snapshot.budgets, dismiss) { budgets, release ->
             model.saveBudgets(budgets) { ok -> release(); notify(ok, "Đã lưu ngân sách") }
         }
@@ -419,7 +449,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
         "billPay" -> if (selectedBill != null && selectedBill.paidEntryId == null && activeWallets.isNotEmpty()) {
-            BillPaymentSheet(selectedBill, activeWallets, dismiss) { walletId, amount, day, release ->
+            BillPaymentSheet(selectedBill, activeWallets, dismiss, defaultWalletId = activeDefaultWalletId) { walletId, amount, day, release ->
                 model.markBillPaid(selectedBill, walletId, amount, day) { ok -> release(); notify(ok, "Đã ghi thanh toán") }
             }
         }
@@ -449,7 +479,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             listState.requestScrollToItem(0)
             dismiss()
         }
-        "quickExpense" -> if (activeWallets.isNotEmpty()) QuickExpenseDialog(activeWallets, { dialog = "entry" }) { entries, release ->
+        "quickExpense" -> if (activeWallets.isNotEmpty()) QuickExpenseDialog(activeWallets, { dialog = "entry" },
+            defaultWalletId = activeDefaultWalletId) { entries, release ->
             model.saveExpenses(entries) { ok ->
                 release()
                 if (ok) closeEntry()
@@ -466,6 +497,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         dismissButton = { TextButton(onClick = model::clearReceipt) { Text("Quay lại") } },
                         confirmButton = { Button(onClick = { model.clearReceipt(); pickReceipt() }) { Text("Chọn ảnh khác") } })
                     is ReceiptImport.Ready -> EntryDialog(activeWallets, null, model::clearReceipt, receipt = receipt.draft,
+                        defaultWalletId = activeDefaultWalletId,
                         save = { value, release ->
                             model.save(value) { ok ->
                                 release()
@@ -478,6 +510,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             text = { Text(result.message) }, dismissButton = { TextButton(onClick = model::clearVietQr) { Text("Quay lại") } },
                             confirmButton = { Button(onClick = { model.clearVietQr(); pickVietQr() }) { Text("Chọn ảnh khác") } })
                         is VietQrImport.Ready -> EntryDialog(activeWallets, null, model::clearVietQr, qr = result.qr,
+                            defaultWalletId = activeDefaultWalletId,
                             save = { value, release ->
                                 model.save(value) { ok ->
                                     release()
@@ -493,6 +526,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }) else null
                             EntryDialog(availableWallets, entry, ::closeEntry, inputOptions = inputOptions, reading = readingQr || readingReceipt,
                                 billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
+                                defaultWalletId = activeDefaultWalletId,
                                 save = { value, release ->
                                     model.save(value) { ok ->
                                         release()

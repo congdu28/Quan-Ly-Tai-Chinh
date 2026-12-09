@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Star
@@ -26,7 +27,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppearanceSettingsCard(
     appearance: AppearancePreferences,
@@ -34,38 +34,102 @@ internal fun AppearanceSettingsCard(
     onCustomize: () -> Unit
 ) {
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    SettingsPanel(
-        icon = Icons.Default.Star,
-        title = "Giao diện và cá nhân hóa",
-        detail = appearance.summary(dynamicSupported)
-    ) {
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            ThemeMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = appearance.mode == mode,
-                    onClick = { onUpdate(appearance.copy(mode = mode)) },
-                    label = { Text(mode.label) },
-                    modifier = Modifier.testTag("theme-mode-${mode.name.lowercase()}")
+    val colors = MaterialTheme.colorScheme
+    val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
+    val pad = if (compact) 12.dp else 16.dp
+    FinanceCard {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onCustomize)
+                    .padding(horizontal = pad, vertical = pad)
+                    .testTag("open-appearance-sheet"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                FinanceSymbol(Icons.Default.Star, colors.primaryContainer, colors.onPrimaryContainer)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Giao diện và màu sắc", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        appearance.summary(dynamicSupported),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Icon(
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = "Tùy chỉnh chi tiết",
+                    tint = colors.onSurfaceVariant
                 )
             }
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            ThemePalette.entries.forEach { palette ->
-                val selected = !appearance.useDynamicColor && appearance.palette == palette
-                PaletteDot(
-                    color = paletteSpec(palette).swatch,
-                    selected = selected,
-                    onClick = { onUpdate(appearance.copy(palette = palette, useDynamicColor = false)) }
-                )
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+                verticalArrangement = Arrangement.spacedBy(11.dp)
+            ) {
+                // Full-width segmented mode picker
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(colors.surfaceContainerLow)
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    ThemeMode.entries.forEach { mode ->
+                        val selected = appearance.mode == mode
+                        Box(
+                            Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) colors.primaryContainer else Color.Transparent)
+                                .clickable(role = Role.RadioButton) { onUpdate(appearance.copy(mode = mode)) }
+                                .testTag("theme-mode-${mode.name.lowercase()}"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                mode.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                // Balanced color swatch strip + customize pill
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        ThemePalette.entries.forEach { palette ->
+                            val selected = !appearance.useDynamicColor && appearance.palette == palette
+                            PaletteDot(
+                                color = paletteSpec(palette).swatch,
+                                selected = selected,
+                                onClick = { onUpdate(appearance.copy(palette = palette, useDynamicColor = false)) }
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onCustomize,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) { Text("Chi tiết") }
+                }
             }
         }
-        FinanceSecondaryButton("Tùy chỉnh chi tiết", onCustomize, Modifier.testTag("open-appearance-sheet"))
     }
 }
 
