@@ -19,9 +19,12 @@ import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_STRONG
 import androidx.biometric.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import androidx.biometric.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import androidx.biometric.BiometricPrompt
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.app.NotificationManagerCompat
@@ -97,7 +100,18 @@ class MainActivity : FragmentActivity() {
             }
         })
         setContent {
-            FinanceTheme {
+            val appearance by model.appearance.collectAsStateWithLifecycle()
+            val dark = appearance.resolveDark(isSystemInDarkTheme())
+            DisposableEffect(dark) {
+                enableEdgeToEdge(
+                    statusBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
+                    navigationBarStyle = if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
+                        else SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                )
+                onDispose {}
+            }
+            FinanceTheme(appearance) {
                 FinanceApp(model, locked, authMessage, { authenticate {} }, ::toggleLock, ::pickVietQr,
                     updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() }, ::requestInstall,
                     openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) },

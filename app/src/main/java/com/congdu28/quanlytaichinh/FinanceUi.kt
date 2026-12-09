@@ -107,6 +107,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
     val plan = snapshot.plan
     val lockEnabled by model.lockEnabled.collectAsStateWithLifecycle()
+    val appearance by model.appearance.collectAsStateWithLifecycle()
     val qrImport by model.vietQrImport.collectAsStateWithLifecycle()
     val receiptImport by model.receiptImport.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
@@ -216,11 +217,12 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
             Box(Modifier.fillMaxSize().padding(start = insets.calculateStartPadding(direction),
                 end = insets.calculateEndPadding(direction), top = insets.calculateTopPadding()), contentAlignment = Alignment.TopCenter) {
+                val listSpacing = if (appearance.density == UiDensity.COMPACT) 9.dp else 13.dp
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.widthIn(max = 640.dp).fillMaxSize().testTag("finance-page"),
                     contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 15.dp, bottom = insets.calculateBottomPadding() + 14.dp),
-                    verticalArrangement = Arrangement.spacedBy(13.dp)
+                    verticalArrangement = Arrangement.spacedBy(listSpacing)
                 ) {
                     when (page) {
                         Page.HOME -> {
@@ -307,7 +309,10 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                         }
                         Page.SETTINGS -> {
-                            item { Heading("Cài đặt", "Bảo mật, cập nhật và kế hoạch", Icons.Default.Settings) }
+                            item { Heading("Cài đặt", "Giao diện, bảo mật và kế hoạch", Icons.Default.Settings) }
+                            item {
+                                AppearanceSettingsCard(appearance, model::updateAppearance) { dialog = "appearance" }
+                            }
                             item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
                             item {
                                 SettingsPanel(Icons.Default.Settings, "Sao lưu và xuất dữ liệu",
@@ -403,6 +408,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         "plan" -> PlanDialog(plan, dismiss) { value, release ->
             model.updatePlan(value) { ok -> release(); notify(ok, "Đã cập nhật kế hoạch") }
         }
+        "appearance" -> AppearanceCustomizationSheet(appearance, model::updateAppearance, dismiss)
         "budgets" -> CategoryBudgetEditor(snapshot.budgets, dismiss) { budgets, release ->
             model.saveBudgets(budgets) { ok -> release(); notify(ok, "Đã lưu ngân sách") }
         }
@@ -628,12 +634,14 @@ private fun PrimaryAction(label: String, action: () -> Unit) {
 private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today: LocalDate, edit: () -> Unit) {
     val summary = ledger.spendingSummary(plan, today, bills)
     val selectedPayday = plan.payday
-    val faint = Color(0xFFE1E8FF)
-    Surface(shape = RoundedCornerShape(28.dp), shadowElevation = 7.dp, color = Color(0xFF1B2756), contentColor = Color.White) {
-        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF18244C), Color(0xFF2B367B), Color(0xFF4146A5))))) {
+    val hero = LocalFinanceHero.current
+    val corners = LocalFinanceAppearance.current.corners
+    val faint = hero.faint
+    Surface(shape = RoundedCornerShape((corners.largeDp + 2).dp), shadowElevation = 7.dp, color = hero.start, contentColor = Color.White) {
+        Box(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(hero.start, hero.mid, hero.end)))) {
             Canvas(Modifier.matchParentSize()) {
                 val center = Offset(size.width * .96f, size.height * .03f)
-                drawCircle(Brush.radialGradient(listOf(Color(0xFF86A9FF).copy(alpha = .40f), Color.Transparent), center, size.width * .66f),
+                drawCircle(Brush.radialGradient(listOf(hero.glow.copy(alpha = .40f), Color.Transparent), center, size.width * .66f),
                     radius = size.width * .66f, center = center)
                 val line = 1.dp.toPx()
                 drawCircle(Color.White.copy(alpha = .15f), size.width * .30f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
@@ -742,8 +750,9 @@ private fun EmptyCard(title: String, detail: String) {
 @Composable
 internal fun SettingsPanel(icon: ImageVector, title: String, detail: String, content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     FinanceCard {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().padding(if (compact) 12.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(11.dp), verticalAlignment = Alignment.CenterVertically) {
                 FinanceSymbol(icon, colors.primaryContainer, colors.onPrimaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -782,10 +791,11 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
         EntryType.ADJUSTMENT -> if (entry.amount < 0) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowUp
     }
     val title = entry.note.ifEmpty { entry.category.ifEmpty { entry.type.label } }
+    val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     FinanceCard {
         Row(Modifier.fillMaxWidth().clickable(
             onClickLabel = if (entry.type == EntryType.ADJUSTMENT) "Xem điều chỉnh" else "Sửa giao dịch", onClick = edit
-        ).padding(13.dp),
+        ).padding(if (compact) 9.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             FinanceSymbol(symbol, colors.secondaryContainer, colors.onSecondaryContainer)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

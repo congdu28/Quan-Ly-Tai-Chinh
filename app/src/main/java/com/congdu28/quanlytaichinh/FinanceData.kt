@@ -218,6 +218,7 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         .map { database.readFinance(legacyPlan) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot(plan = legacyPlan))
     val lockEnabled = MutableStateFlow(preferences.getBoolean("biometric", false))
+    val appearance = MutableStateFlow(AppearancePreferences.load(preferences))
     internal val today = MutableStateFlow(LocalDate.now())
     internal val vietQrImport = MutableStateFlow<VietQrImport>(VietQrImport.Idle)
     internal val receiptImport = MutableStateFlow<ReceiptImport>(ReceiptImport.Idle)
@@ -327,6 +328,11 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     fun updateLock(enabled: Boolean) {
         preferences.edit().putBoolean("biometric", enabled).apply()
         lockEnabled.value = enabled
+    }
+
+    fun updateAppearance(value: AppearancePreferences) {
+        AppearancePreferences.save(preferences, value)
+        appearance.value = value
     }
 
     private fun write(complete: (Boolean) -> Unit, operation: suspend () -> Unit) = mutate(complete) { operation(); true }
