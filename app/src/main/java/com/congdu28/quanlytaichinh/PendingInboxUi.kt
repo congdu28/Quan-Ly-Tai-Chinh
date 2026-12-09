@@ -17,6 +17,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PendingTransactionsCard(
     items: List<PendingTransaction>,
@@ -29,7 +30,7 @@ internal fun PendingTransactionsCard(
     if (items.isEmpty()) return
     val colors = MaterialTheme.colorScheme
     val dark = LocalFinanceDark.current
-    val hidden = LocalHideBalances.current
+    val hidden = LocalPrivacy.current.hideSpendingAmounts
     val corners = LocalFinanceAppearance.current.corners
 
     FinanceCard(Modifier.testTag("pending-transactions-card")) {
@@ -44,13 +45,7 @@ internal fun PendingTransactionsCard(
             ) {
                 FinanceSymbol(Icons.Default.Notifications, colors.primaryContainer, colors.onPrimaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("Giao dịch chờ duyệt", style = MaterialTheme.typography.titleMedium)
-                        StatusBadge("${items.size}", true)
-                    }
+                    SettingsTitleRow("Giao dịch chờ duyệt", "${items.size}", true)
                     Text(
                         if (defaultWalletName != null) "Đọc từ thông báo · Lưu nhanh vào $defaultWalletName"
                         else "Đọc từ thông báo ngân hàng / ví điện tử",
@@ -105,10 +100,10 @@ internal fun PendingTransactionsCard(
                                 color = amountColor
                             )
                         }
-                        Row(
+                        FlowRow(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             TextButton(onClick = { onDismiss(item) }) { Text("Bỏ qua") }
                             OutlinedButton(
@@ -137,6 +132,7 @@ internal fun PendingTransactionsCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AutoCaptureSettingsCard(
     enabled: Boolean,
@@ -162,16 +158,11 @@ internal fun AutoCaptureSettingsCard(
             ) {
                 FinanceSymbol(Icons.Default.Notifications, colors.primaryContainer, colors.onPrimaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("Đọc thông báo ngân hàng", style = MaterialTheme.typography.titleMedium)
-                        StatusBadge(
-                            if (enabled && accessGranted) "Đang bật" else if (accessGranted) "Đang tắt" else "Cần cấp quyền",
-                            enabled && accessGranted
-                        )
-                    }
+                    SettingsTitleRow(
+                        title = "Đọc thông báo ngân hàng",
+                        badge = if (enabled && accessGranted) "Đang bật" else if (accessGranted) "Đang tắt" else "Cần cấp quyền",
+                        badgeActive = enabled && accessGranted
+                    )
                     Text(
                         "Tự nhận diện biến động số dư VCB, TCB, MB, BIDV, MoMo, ZaloPay… để duyệt lưu 1 chạm.",
                         style = MaterialTheme.typography.bodyMedium,
@@ -202,10 +193,10 @@ internal fun AutoCaptureSettingsCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant
                 )
-                Row(
+                FlowRow(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FinanceSecondaryButton(
                         if (accessGranted) "Quản lý quyền đọc thông báo" else "Cấp quyền đọc thông báo",
@@ -213,7 +204,9 @@ internal fun AutoCaptureSettingsCard(
                         Modifier.testTag("open-notification-access")
                     )
                     if (pendingCount > 0) {
-                        StatusBadge("$pendingCount chờ duyệt", true)
+                        Box(Modifier.align(Alignment.CenterVertically)) {
+                            StatusBadge("$pendingCount chờ duyệt", true)
+                        }
                     }
                 }
             }

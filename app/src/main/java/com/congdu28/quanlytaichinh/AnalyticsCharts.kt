@@ -45,7 +45,7 @@ internal fun ExpenseDonutChart(
     val dark = LocalFinanceDark.current
     val colors = MaterialTheme.colorScheme
     val palette = if (dark) ChartPaletteDark else ChartPaletteLight
-    val hidden = LocalHideBalances.current
+    val hidden = LocalPrivacy.current.hideSpendingAmounts
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -133,7 +133,7 @@ internal fun ExpenseDonutChart(
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    "${item.sharePercent.roundToInt()}% · So tháng trước: $deltaLabel",
+                                    "${item.sharePercent.roundToInt()}% · So kỳ trước: $deltaLabel",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = deltaColor
                                 )
@@ -152,17 +152,20 @@ internal fun ExpenseDonutChart(
 }
 
 @Composable
-internal fun SixMonthCashflowChart(
-    months: List<MonthlyCashflow>,
+internal fun CashflowBarChart(
+    title: String,
+    buckets: List<CashflowBucket>,
+    netLabel: String,
+    netAmount: Long,
     modifier: Modifier = Modifier
 ) {
     val dark = LocalFinanceDark.current
     val colors = MaterialTheme.colorScheme
-    val hidden = LocalHideBalances.current
+    val hidden = LocalPrivacy.current.hideSpendingAmounts
     val incomeColor = if (dark) Color(0xFF6EE7B7) else Color(0xFF0F766E)
     val expenseColor = if (dark) Color(0xFFFCA5A5) else Color(0xFFC2413B)
-    val maxVal = months.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1L) ?: 1L
-    val current = months.lastOrNull()
+    val maxVal = buckets.maxOfOrNull { maxOf(it.income, it.expense) }?.coerceAtLeast(1L) ?: 1L
+    val dense = buckets.size >= 10
 
     Column(
         modifier = modifier.fillMaxWidth(),
@@ -173,7 +176,7 @@ internal fun SixMonthCashflowChart(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("Thu – Chi 6 tháng gần đây", style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ChartLegendDot(incomeColor, "Thu")
                 ChartLegendDot(expenseColor, "Chi")
@@ -185,7 +188,7 @@ internal fun SixMonthCashflowChart(
             color = colors.surfaceContainerLow
         ) {
             Column(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 14.dp),
+                Modifier.fillMaxWidth().padding(horizontal = if (dense) 8.dp else 12.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Canvas(Modifier.fillMaxWidth().height(132.dp)) {
@@ -194,18 +197,19 @@ internal fun SixMonthCashflowChart(
                         val y = size.height * (step / 2f)
                         drawLine(gridColor, Offset(0f, y), Offset(size.width, y), strokeWidth = 1.dp.toPx())
                     }
-                    if (months.isEmpty()) return@Canvas
-                    val slotWidth = size.width / months.size
-                    val barWidth = (slotWidth * 0.28f).coerceIn(8.dp.toPx(), 18.dp.toPx())
-                    val gap = 4.dp.toPx()
-                    val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    if (buckets.isEmpty()) return@Canvas
+                    val slotWidth = size.width / buckets.size
+                    val barWidth = (slotWidth * (if (dense) 0.34f else 0.28f))
+                        .coerceIn(if (dense) 4.dp.toPx() else 8.dp.toPx(), if (dense) 10.dp.toPx() else 18.dp.toPx())
+                    val gap = if (dense) 2.dp.toPx() else 4.dp.toPx()
+                    val radius = CornerRadius((if (dense) 2.5.dp else 4.dp).toPx(), (if (dense) 2.5.dp else 4.dp).toPx())
 
-                    months.forEachIndexed { index, month ->
+                    buckets.forEachIndexed { index, bucket ->
                         val centerX = slotWidth * index + slotWidth / 2f
-                        val incomeHeight = (month.income.toFloat() / maxVal.toFloat() * (size.height - 6.dp.toPx()))
-                            .coerceAtLeast(if (month.income > 0) 4.dp.toPx() else 0f)
-                        val expenseHeight = (month.expense.toFloat() / maxVal.toFloat() * (size.height - 6.dp.toPx()))
-                            .coerceAtLeast(if (month.expense > 0) 4.dp.toPx() else 0f)
+                        val incomeHeight = (bucket.income.toFloat() / maxVal.toFloat() * (size.height - 6.dp.toPx()))
+                            .coerceAtLeast(if (bucket.income > 0) 4.dp.toPx() else 0f)
+                        val expenseHeight = (bucket.expense.toFloat() / maxVal.toFloat() * (size.height - 6.dp.toPx()))
+                            .coerceAtLeast(if (bucket.expense > 0) 4.dp.toPx() else 0f)
 
                         if (incomeHeight > 0f) {
                             drawRoundRect(
@@ -226,39 +230,38 @@ internal fun SixMonthCashflowChart(
                     }
                 }
                 Row(Modifier.fillMaxWidth()) {
-                    months.forEachIndexed { idx, month ->
-                        val isLatest = idx == months.lastIndex
+                    buckets.forEach { bucket ->
                         Text(
-                            month.label,
+                            bucket.label,
                             Modifier.weight(1f),
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isLatest) FontWeight.Bold else FontWeight.Normal,
-                            color = if (isLatest) colors.primary else colors.onSurfaceVariant
+                            maxLines = 1,
+                            softWrap = false,
+                            fontWeight = if (bucket.highlight) FontWeight.Bold else FontWeight.Normal,
+                            color = if (bucket.highlight) colors.primary else colors.onSurfaceVariant
                         )
                     }
                 }
             }
         }
 
-        current?.let { latest ->
-            val netPositive = latest.net >= 0L
-            Surface(
-                shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.smallDp.dp),
-                color = colors.surfaceContainerLow
+        val netPositive = netAmount >= 0L
+        Surface(
+            shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.smallDp.dp),
+            color = colors.surfaceContainerLow
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Chênh lệch tháng ${latest.yearMonth.monthValue}", style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
-                    Text(
-                        (if (netPositive) "+" else "−") + displayMoney(kotlin.math.abs(latest.net), hidden),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = if (netPositive) incomeColor else expenseColor
-                    )
-                }
+                Text(netLabel, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                Text(
+                    if (hidden) "•••••• ₫" else (if (netPositive) "+" else "−") + money(kotlin.math.abs(netAmount)),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (netPositive) incomeColor else expenseColor
+                )
             }
         }
     }

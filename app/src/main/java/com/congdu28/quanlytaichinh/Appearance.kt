@@ -85,3 +85,29 @@ data class AppearancePreferences(
             raw?.let { name -> enumValues<T>().firstOrNull { it.name == name } } ?: fallback
     }
 }
+
+data class PrivacyPreferences(
+    val hideWalletBalances: Boolean = false,
+    val hideSpendingAmounts: Boolean = false
+) {
+    companion object {
+        private const val KEY_HIDE_WALLET = "hide_wallet_balances"
+        private const val KEY_HIDE_SPENDING = "hide_spending_amounts"
+        private const val LEGACY_KEY_HIDE_ALL = "hide_balances"
+
+        fun load(preferences: SharedPreferences): PrivacyPreferences {
+            val legacy = preferences.getBoolean(LEGACY_KEY_HIDE_ALL, false)
+            return PrivacyPreferences(
+                hideWalletBalances = if (preferences.contains(KEY_HIDE_WALLET)) preferences.getBoolean(KEY_HIDE_WALLET, false) else legacy,
+                hideSpendingAmounts = if (preferences.contains(KEY_HIDE_SPENDING)) preferences.getBoolean(KEY_HIDE_SPENDING, false) else legacy
+            )
+        }
+
+        fun save(preferences: SharedPreferences, value: PrivacyPreferences) {
+            preferences.edit()
+                .putBoolean(KEY_HIDE_WALLET, value.hideWalletBalances)
+                .putBoolean(KEY_HIDE_SPENDING, value.hideSpendingAmounts)
+                .apply()
+        }
+    }
+}

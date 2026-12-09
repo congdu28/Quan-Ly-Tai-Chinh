@@ -66,12 +66,12 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
                         pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val workspaceState = rememberSaveableStateHolder()
     val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
-    val hideBalances by model.hideBalances.collectAsStateWithLifecycle()
+    val privacy by model.privacy.collectAsStateWithLifecycle()
     if (locked) {
         AppLockScreen(lockConfig, authMessage, unlock, unlockWithPassword)
         return
     }
-    CompositionLocalProvider(LocalHideBalances provides hideBalances) {
+    CompositionLocalProvider(LocalPrivacy provides privacy) {
         workspaceState.SaveableStateProvider("finance-workspace") {
             FinanceWorkspace(model, authMessage, toggleLock, toggleBiometric, pickVietQr, updates, openUpdates, consumeOpenUpdates,
                 notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled,
@@ -94,14 +94,13 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val today by model.today.collectAsStateWithLifecycle()
     val bills = snapshot.bills
     val categorySpending = remember(ledger, today) { ledger.monthlySpending(today) }
-    val sixMonthCashflow = remember(ledger, today) { ledger.sixMonthCashflow(today) }
     val spentByCategory = remember(categorySpending) { categorySpending.associate { it.category to it.current } }
     val pendingBills = remember(bills) { bills.filter { it.paidEntryId == null } }
     val paidBills = remember(bills) { bills.filter { it.paidEntryId != null }.asReversed() }
     val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
     val plan = snapshot.plan
     val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
-    val hideBalances by model.hideBalances.collectAsStateWithLifecycle()
+    val privacy by model.privacy.collectAsStateWithLifecycle()
     val appearance by model.appearance.collectAsStateWithLifecycle()
     val categoryCatalog by model.categoryCatalog.collectAsStateWithLifecycle()
     val autoCaptureEnabled by model.autoCaptureEnabled.collectAsStateWithLifecycle()
@@ -236,8 +235,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         Page.HOME -> {
                             item { Heading("Tổng quan", "Tháng ${today.monthValue} · ${today.year}", Icons.Default.DateRange) }
                             item {
-                                Overview(ledger, plan, bills, today, hideBalances,
-                                    toggleHide = { model.setHideBalances(!hideBalances) }) { dialog = "plan" }
+                                Overview(ledger, plan, bills, today, privacy.hideWalletBalances,
+                                    toggleHide = { model.setHideWalletBalances(!privacy.hideWalletBalances) }) { dialog = "plan" }
                             }
                             item { PrimaryAction(recordAction, ::addEntry) }
                             if (pendingTransactions.isNotEmpty()) {
@@ -279,8 +278,12 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                     )
                                 }
                             }
-                            item { MonthlyTotals(ledger, today) }
-                            item { FinanceSecondaryButton("Xem tổng kết tháng", { dialog = "monthlySpending" }) }
+                            item {
+                                MonthlyTotals(ledger, today, privacy.hideSpendingAmounts) {
+                                    model.setHideSpendingAmounts(!privacy.hideSpendingAmounts)
+                                }
+                            }
+                            item { FinanceSecondaryButton("Xem thống kê tuần · tháng · năm", { dialog = "monthlySpending" }) }
                             item { BillsShortcut(bills, today) { open(Page.BILLS) } }
                             item {
                                 CategoryBudgetsCard(snapshot.budgets, spentByCategory, edit = { dialog = "budgets" }) { category ->
@@ -317,7 +320,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             items(historyEntries, key = { it.id }) { entry -> EntryRow(entry, ledger.wallets) { edit(entry) } }
                         }
                         Page.WALLETS -> {
-                            item { Heading("Ví của bạn", "Tổng số dư ${displayMoney(ledger.total, hideBalances)}") }
+                            item { Heading("Ví của bạn", "Tổng số dư ${displayMoney(ledger.total, privacy.hideWalletBalances)}") }
                             item { PrimaryAction("Thêm ví") { dialog = "wallet" } }
                             if (activeWallets.isEmpty()) item {
                                 if (archivedWallets.isEmpty()) EmptyCard("Chưa có ví", "Tạo ví Tiền mặt hoặc Ngân hàng và nhập số dư hiện tại.")
@@ -370,12 +373,13 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             item {
                                 SecuritySettingsCard(
                                     lockConfig = lockConfig,
-                                    hideBalances = hideBalances,
+                                    privacy = privacy,
                                     authMessage = authMessage,
                                     onToggleLock = toggleLock,
                                     onToggleBiometric = toggleBiometric,
                                     onUpdateTimeout = model::updateLockTimeout,
-                                    onToggleHideBalances = model::setHideBalances,
+                                    onToggleHideWalletBalances = model::setHideWalletBalances,
+                                    onToggleHideSpendingAmounts = model::setHideSpendingAmounts,
                                     onOpenPassword = { mode ->
                                         dialog = when (mode) {
                                             PasswordDialogMode.SET -> "passwordSet"
@@ -514,7 +518,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         "budgets" -> CategoryBudgetEditor(snapshot.budgets, dismiss, categoryCatalog = categoryCatalog) { budgets, release ->
             model.saveBudgets(budgets) { ok -> release(); notify(ok, "Đã lưu ngân sách") }
         }
-        "monthlySpending" -> MonthlySpendingSheet(today, categorySpending, sixMonthCashflow, dismiss)
+        "monthlySpending" -> MonthlySpendingSheet(ledger, today, dismiss)
         "billEditor" -> if (selectedBillId == null || (selectedBill != null && selectedBill.paidEntryId == null)) {
             BillEditor(selectedBill, dismiss, delete = { dialog = "billDelete" }) { bill, release ->
                 model.saveBill(bill) { ok -> release(); notify(ok, "Đã lưu hóa đơn") }
@@ -770,29 +774,42 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today
                 drawCircle(Color.White.copy(alpha = .11f), size.width * .38f, center, style = androidx.compose.ui.graphics.drawscope.Stroke(line))
             }
             Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 15.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.weight(1f).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                        Box(Modifier.size(26.dp).background(Color.White.copy(alpha = .17f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
-                            Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(15.dp), tint = Color.White)
-                        }
-                        Text(summary.kind.title, Modifier.testTag("balance-title"), style = MaterialTheme.typography.labelLarge, color = faint)
+                Row(
+                    Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(Modifier.size(26.dp).background(Color.White.copy(alpha = .17f), RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
+                        Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(15.dp), tint = Color.White)
                     }
-                    FilledTonalButton(onClick = toggleHide, modifier = Modifier.heightIn(min = 42.dp).testTag("toggle-hide-balances"),
+                    Text(
+                        summary.kind.title,
+                        Modifier.weight(1f).testTag("balance-title"),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = faint,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                FlowRow(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    FilledTonalButton(onClick = toggleHide, modifier = Modifier.heightIn(min = 38.dp).testTag("toggle-hide-wallet-balances"),
                         shape = CircleShape,
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .14f), contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)) {
-                        Text(if (hideBalances) "Hiện" else "Ẩn", style = MaterialTheme.typography.labelMedium)
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
+                        Text(if (hideBalances) "Hiện số dư" else "Ẩn số dư", style = MaterialTheme.typography.labelMedium)
                     }
-                    FilledTonalButton(onClick = edit, modifier = Modifier.heightIn(min = 48.dp), shape = CircleShape,
+                    FilledTonalButton(onClick = edit, modifier = Modifier.heightIn(min = 38.dp), shape = CircleShape,
                         colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color.White.copy(alpha = .17f), contentColor = Color.White),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 7.dp)) {
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)) {
                         Text(when {
                             summary.paydayExpired -> "Đổi kỳ lương"
                             summary.kind == SpendingKind.TOTAL -> "Lập kế hoạch"
                             else -> "Sửa kế hoạch"
-                        })
+                        }, style = MaterialTheme.typography.labelMedium)
                     }
                 }
                 val amountText = displayMoney(summary.amount, hideBalances)
@@ -832,15 +849,35 @@ private fun HeroMetric(label: String, value: String, faint: Color) {
 }
 
 @Composable
-private fun MonthlyTotals(ledger: Ledger, today: LocalDate) {
+private fun MonthlyTotals(ledger: Ledger, today: LocalDate, hideSpending: Boolean, toggleHideSpending: () -> Unit) {
     val income = ledger.monthTotal(EntryType.INCOME, today)
     val expense = ledger.monthTotal(EntryType.EXPENSE, today)
-    if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        TotalTile("Thu tháng này", income, true)
-        TotalTile("Chi tháng này", expense, false)
-    } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        TotalTile("Thu tháng này", income, true, Modifier.weight(1f))
-        TotalTile("Chi tháng này", expense, false, Modifier.weight(1f))
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                "Thu chi tháng ${today.monthValue}",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            TextButton(
+                onClick = toggleHideSpending,
+                modifier = Modifier.testTag("toggle-hide-spending"),
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                Text(if (hideSpending) "Hiện thu chi" else "Ẩn thu chi", style = MaterialTheme.typography.labelLarge)
+            }
+        }
+        if (LocalDensity.current.fontScale > 1.3f) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TotalTile("Thu tháng này", income, true)
+            TotalTile("Chi tháng này", expense, false)
+        } else Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            TotalTile("Thu tháng này", income, true, Modifier.weight(1f))
+            TotalTile("Chi tháng này", expense, false, Modifier.weight(1f))
+        }
     }
 }
 
@@ -857,7 +894,7 @@ private fun TotalTile(label: String, amount: Long, income: Boolean, modifier: Mo
                 }
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Text(displayMoney(amount, LocalHideBalances.current), style = MaterialTheme.typography.titleMedium, color = highlight)
+            Text(displayMoney(amount, LocalPrivacy.current.hideSpendingAmounts), style = MaterialTheme.typography.titleMedium, color = highlight)
         }
     }
 }
@@ -903,7 +940,7 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
         EntryType.TRANSFER -> ""
         EntryType.ADJUSTMENT -> if (entry.amount < 0) "−" else "+"
     }
-    val hidden = LocalHideBalances.current
+    val hidden = LocalPrivacy.current.hideSpendingAmounts
     val formattedAmount = if (hidden) "•••••• ₫" else signed + money(kotlin.math.abs(entry.amount))
     val detail = when (entry.type) {
         EntryType.TRANSFER -> "$source → $target"

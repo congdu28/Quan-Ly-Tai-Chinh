@@ -18,7 +18,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -48,8 +50,37 @@ internal fun StatusBadge(text: String, active: Boolean) {
             text = text,
             style = MaterialTheme.typography.labelMedium,
             color = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SettingsTitleRow(
+    title: String,
+    badge: String? = null,
+    badgeActive: Boolean = false,
+    style: TextStyle = MaterialTheme.typography.titleMedium
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = title,
+            style = style,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
+        if (!badge.isNullOrBlank()) {
+            Box(Modifier.align(Alignment.CenterVertically)) {
+                StatusBadge(badge, badgeActive)
+            }
+        }
     }
 }
 
@@ -57,17 +88,19 @@ internal fun StatusBadge(text: String, active: Boolean) {
 @Composable
 internal fun SecuritySettingsCard(
     lockConfig: AppLockConfig,
-    hideBalances: Boolean,
+    privacy: PrivacyPreferences,
     authMessage: String?,
     onToggleLock: () -> Unit,
     onToggleBiometric: (Boolean) -> Unit,
     onUpdateTimeout: (LockTimeout) -> Unit,
-    onToggleHideBalances: (Boolean) -> Unit,
+    onToggleHideWalletBalances: (Boolean) -> Unit,
+    onToggleHideSpendingAmounts: (Boolean) -> Unit,
     onOpenPassword: (PasswordDialogMode) -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
+    val largeFont = LocalDensity.current.fontScale > 1.3f
     FinanceCard {
         Column(Modifier.fillMaxWidth()) {
             // Row 1: Master App Lock Switch
@@ -81,13 +114,11 @@ internal fun SecuritySettingsCard(
             ) {
                 FinanceSymbol(Icons.Default.Lock, colors.primaryContainer, colors.onPrimaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("Khóa khi rời ứng dụng", style = MaterialTheme.typography.titleMedium)
-                        StatusBadge(if (lockConfig.active) "Đang bật" else "Đang tắt", lockConfig.active)
-                    }
+                    SettingsTitleRow(
+                        title = "Khóa khi rời ứng dụng",
+                        badge = if (lockConfig.active) "Đang bật" else "Đang tắt",
+                        badgeActive = lockConfig.active
+                    )
                     Text(
                         lockConfig.methodSummary(),
                         style = MaterialTheme.typography.bodyMedium,
@@ -140,26 +171,19 @@ internal fun SecuritySettingsCard(
                 Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
                 verticalArrangement = Arrangement.spacedBy(9.dp)
             ) {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(7.dp)
-                        ) {
-                            Text("Mật khẩu ứng dụng", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                            if (lockConfig.hasPassword) StatusBadge("Đã đặt", true)
-                        }
-                        Text(
-                            if (lockConfig.hasPassword) "Dùng mật khẩu riêng để mở khóa ứng dụng bất cứ lúc nào"
-                            else "Đặt mật khẩu riêng (4–32 ký tự) để dùng kèm hoặc thay sinh trắc học",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant
-                        )
-                    }
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsTitleRow(
+                        title = "Mật khẩu ứng dụng",
+                        badge = if (lockConfig.hasPassword) "Đã đặt" else null,
+                        badgeActive = true,
+                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                    )
+                    Text(
+                        if (lockConfig.hasPassword) "Dùng mật khẩu riêng để mở khóa ứng dụng bất cứ lúc nào"
+                        else "Đặt mật khẩu riêng (4–32 ký tự) để dùng kèm hoặc thay sinh trắc học",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
                 }
                 if (!lockConfig.hasPassword) {
                     FilledTonalButton(
@@ -167,6 +191,19 @@ internal fun SecuritySettingsCard(
                         shape = CircleShape,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("set-app-password")
                     ) { Text("Đặt mật khẩu ứng dụng") }
+                } else if (largeFont) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilledTonalButton(
+                            onClick = { onOpenPassword(PasswordDialogMode.CHANGE) },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("change-app-password")
+                        ) { Text("Đổi mật khẩu", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        OutlinedButton(
+                            onClick = { onOpenPassword(PasswordDialogMode.REMOVE) },
+                            shape = CircleShape,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).testTag("remove-app-password")
+                        ) { Text("Xóa mật khẩu", maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    }
                 } else {
                     Row(
                         Modifier.fillMaxWidth(),
@@ -175,13 +212,15 @@ internal fun SecuritySettingsCard(
                         FilledTonalButton(
                             onClick = { onOpenPassword(PasswordDialogMode.CHANGE) },
                             shape = CircleShape,
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("change-app-password")
-                        ) { Text("Đổi mật khẩu") }
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("change-app-password"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) { Text("Đổi mật khẩu", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         OutlinedButton(
                             onClick = { onOpenPassword(PasswordDialogMode.REMOVE) },
                             shape = CircleShape,
-                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("remove-app-password")
-                        ) { Text("Xóa mật khẩu") }
+                            modifier = Modifier.weight(1f).heightIn(min = 44.dp).testTag("remove-app-password"),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
+                        ) { Text("Xóa mật khẩu", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
                 authMessage?.let {
@@ -230,27 +269,56 @@ internal fun SecuritySettingsCard(
                 color = colors.outlineVariant.copy(alpha = 0.65f)
             )
 
-            // Row 5: Privacy Mode (Hide Balances)
+            // Row 5: Privacy Mode — Hide Wallet Balances
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable { onToggleHideBalances(!hideBalances) }
+                    .clickable { onToggleHideWalletBalances(!privacy.hideWalletBalances) }
                     .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Ẩn số dư trên màn hình", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text("Ẩn số dư ví", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                     Text(
-                        "Che số tiền thành •••••• ₫ để đảm bảo riêng tư nơi đông người",
+                        "Che tổng số dư, kế hoạch và số dư từng ví",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.onSurfaceVariant
                     )
                 }
                 Switch(
-                    checked = hideBalances,
-                    onCheckedChange = onToggleHideBalances,
-                    modifier = Modifier.testTag("privacy-hide-balances-switch")
+                    checked = privacy.hideWalletBalances,
+                    onCheckedChange = onToggleHideWalletBalances,
+                    modifier = Modifier.testTag("privacy-hide-wallet-switch")
+                )
+            }
+
+            HorizontalDivider(
+                Modifier.padding(horizontal = pad),
+                color = colors.outlineVariant.copy(alpha = 0.65f)
+            )
+
+            // Row 6: Privacy Mode — Hide Spending / Transactions
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { onToggleHideSpendingAmounts(!privacy.hideSpendingAmounts) }
+                    .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Ẩn số tiền thu chi", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Che số tiền giao dịch, thu chi tháng và biểu đồ",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = privacy.hideSpendingAmounts,
+                    onCheckedChange = onToggleHideSpendingAmounts,
+                    modifier = Modifier.testTag("privacy-hide-spending-switch")
                 )
             }
         }
@@ -288,13 +356,7 @@ internal fun FinanceDataSettingsCard(
             ) {
                 FinanceSymbol(R.drawable.ic_wallet_outline, colors.primaryContainer, colors.onPrimaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("Ví chính mặc định", style = MaterialTheme.typography.titleMedium)
-                        if (defaultWallet != null) StatusBadge(defaultWallet.name, true)
-                    }
+                    SettingsTitleRow("Ví chính mặc định", defaultWallet?.name, true)
                     Text(
                         when {
                             defaultWallet != null -> "Tự động chọn sẵn khi ghi chi tiêu"
@@ -331,13 +393,11 @@ internal fun FinanceDataSettingsCard(
             ) {
                 FinanceSymbol(Icons.AutoMirrored.Filled.List, colors.secondaryContainer, colors.onSecondaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("Danh mục thu / chi", style = MaterialTheme.typography.titleMedium)
-                        if (customCategoryCount > 0) StatusBadge("+$customCategoryCount riêng", true)
-                    }
+                    SettingsTitleRow(
+                        title = "Danh mục thu / chi",
+                        badge = if (customCategoryCount > 0) "+$customCategoryCount riêng" else null,
+                        badgeActive = true
+                    )
                     Text(
                         "Tự thêm danh mục và từ khóa nhận diện cho giọng nói",
                         style = MaterialTheme.typography.bodyMedium,
@@ -369,7 +429,7 @@ internal fun FinanceDataSettingsCard(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Kỳ lương và khoản để dành", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "${plan.payday?.let(::dateText) ?: "Chưa chọn ngày"} · ${money(plan.reserve)}",
+                        "${plan.payday?.let(::dateText) ?: "Chưa chọn ngày"} · ${displayMoney(plan.reserve, LocalPrivacy.current.hideWalletBalances)}",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )

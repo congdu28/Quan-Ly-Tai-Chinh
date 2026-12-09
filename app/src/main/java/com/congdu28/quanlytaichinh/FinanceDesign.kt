@@ -241,7 +241,7 @@ internal val LocalFinanceAppearance = staticCompositionLocalOf { AppearancePrefe
 internal val LocalFinanceHero = staticCompositionLocalOf {
     FinanceHeroStyle(IndigoSpec.heroStart, IndigoSpec.heroMid, IndigoSpec.heroEnd, IndigoSpec.heroGlow, IndigoSpec.heroFaint)
 }
-internal val LocalHideBalances = staticCompositionLocalOf { false }
+internal val LocalPrivacy = staticCompositionLocalOf { PrivacyPreferences() }
 
 @Composable
 fun FinanceTheme(

@@ -38,13 +38,7 @@ internal fun UpdateSettingsCard(
             ) {
                 FinanceSymbol(Icons.Default.Refresh, colors.secondaryContainer, colors.onSecondaryContainer)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Text("Cập nhật ứng dụng", style = MaterialTheme.typography.titleMedium)
-                        StatusBadge("v${BuildConfig.VERSION_NAME}", false)
-                    }
+                    SettingsTitleRow("Cập nhật ứng dụng", "v${BuildConfig.VERSION_NAME}", false)
                     Text(
                         "Phiên bản đang dùng v${BuildConfig.VERSION_NAME}",
                         style = MaterialTheme.typography.bodyMedium,

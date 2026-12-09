@@ -25,8 +25,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AppearanceSettingsCard(
     appearance: AppearancePreferences,
@@ -108,11 +110,12 @@ internal fun AppearanceSettingsCard(
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    FlowRow(
+                        Modifier.weight(1f),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         ThemePalette.entries.forEach { palette ->
                             val selected = !appearance.useDynamicColor && appearance.palette == palette
@@ -126,7 +129,7 @@ internal fun AppearanceSettingsCard(
                     TextButton(
                         onClick = onCustomize,
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text("Chi tiết") }
+                    ) { Text("Chi tiết", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
                 }
             }
         }
@@ -279,15 +282,15 @@ private fun OptionSection(title: String, content: @Composable ColumnScope.() -> 
 private fun PaletteDot(color: Color, selected: Boolean, onClick: () -> Unit) {
     val ring = if (selected) MaterialTheme.colorScheme.primary else Color.Transparent
     Box(
-        Modifier.size(34.dp)
+        Modifier.size(30.dp)
             .clip(CircleShape)
             .border(2.dp, ring, CircleShape)
             .clickable(role = Role.RadioButton, onClick = onClick)
-            .padding(4.dp)
+            .padding(3.5.dp)
             .background(color, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (selected) Icon(Icons.Default.Check, null, Modifier.size(14.dp), tint = Color.White)
+        if (selected) Icon(Icons.Default.Check, null, Modifier.size(13.dp), tint = Color.White)
     }
 }
 

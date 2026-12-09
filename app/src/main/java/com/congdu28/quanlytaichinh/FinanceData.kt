@@ -222,7 +222,7 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot(plan = legacyPlan))
     val lockConfig = MutableStateFlow(AppLockConfig.load(preferences))
     val lockEnabled = MutableStateFlow(lockConfig.value.active)
-    val hideBalances = MutableStateFlow(preferences.getBoolean("hide_balances", false))
+    val privacy = MutableStateFlow(PrivacyPreferences.load(preferences))
     val appearance = MutableStateFlow(AppearancePreferences.load(preferences))
     val defaultWalletId = MutableStateFlow(preferences.getLong("default_wallet_id", -1L).takeIf { it > 0L })
     val categoryCatalog = MutableStateFlow(CategoryCatalog.load(preferences))
@@ -373,9 +373,16 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         refreshLockConfig()
     }
 
-    fun setHideBalances(hidden: Boolean) {
-        preferences.edit().putBoolean("hide_balances", hidden).apply()
-        hideBalances.value = hidden
+    fun setHideWalletBalances(hidden: Boolean) {
+        val next = privacy.value.copy(hideWalletBalances = hidden)
+        PrivacyPreferences.save(preferences, next)
+        privacy.value = next
+    }
+
+    fun setHideSpendingAmounts(hidden: Boolean) {
+        val next = privacy.value.copy(hideSpendingAmounts = hidden)
+        PrivacyPreferences.save(preferences, next)
+        privacy.value = next
     }
 
     fun updateCategoryCatalog(catalog: CategoryCatalog) {
