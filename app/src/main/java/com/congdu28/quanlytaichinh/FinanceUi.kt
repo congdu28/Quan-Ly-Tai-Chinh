@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.text.NumberFormat
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.launch
@@ -52,6 +53,15 @@ import kotlinx.coroutines.launch
 fun money(amount: Long): String = "${NumberFormat.getIntegerInstance(Locale.forLanguageTag("vi-VN")).format(amount)} ₫"
 fun displayMoney(amount: Long, hidden: Boolean = false): String = if (hidden) "•••••• ₫" else money(amount)
 fun dateText(day: Long): String = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+fun currentTimeMinutes(now: LocalTime = LocalTime.now()): Int = now.hour * 60 + now.minute
+fun timeText(timeMinutes: Int): String = if (timeMinutes in 0..1439) "%02d:%02d".format(timeMinutes / 60, timeMinutes % 60) else ""
+fun dateTimeText(day: Long, timeMinutes: Int): String = if (timeMinutes in 0..1439) "${timeText(timeMinutes)} · ${dateText(day)}" else dateText(day)
+fun parseTimeDigits(digits: String): Int? {
+    if (digits.length != 4 || digits.any { it !in '0'..'9' }) return null
+    val hour = digits.substring(0, 2).toInt()
+    val minute = digits.substring(2, 4).toInt()
+    return if (hour in 0..23 && minute in 0..59) hour * 60 + minute else null
+}
 
 private enum class Page { HOME, HISTORY, WALLETS, BILLS, SETTINGS }
 
@@ -520,8 +530,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             }
         }
         "billPay" -> if (selectedBill != null && selectedBill.paidEntryId == null && activeWallets.isNotEmpty()) {
-            BillPaymentSheet(selectedBill, activeWallets, dismiss, defaultWalletId = activeDefaultWalletId) { walletId, amount, day, release ->
-                model.markBillPaid(selectedBill, walletId, amount, day) { ok -> release(); notify(ok, "Đã ghi thanh toán") }
+            BillPaymentSheet(selectedBill, activeWallets, dismiss, defaultWalletId = activeDefaultWalletId) { walletId, amount, day, timeMinutes, release ->
+                model.markBillPaid(selectedBill, walletId, amount, day, timeMinutes) { ok -> release(); notify(ok, "Đã ghi thanh toán") }
             }
         }
         "billDelete" -> if (selectedBill != null) {
@@ -567,7 +577,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                     walletId = activeDefaultWalletId ?: activeWallets.firstOrNull()?.id ?: 0L,
                     category = pending.category,
                     note = pending.note,
-                    day = pending.day
+                    day = pending.day,
+                    timeMinutes = pending.timeMinutes
                 )
             }
             val availableWallets = activeWallets + archivedWallets.filter { it.id == entry?.walletId || it.id == entry?.targetId }
@@ -660,15 +671,22 @@ private fun EntryInputActions(speak: () -> Unit, pickVietQr: () -> Unit, pickRec
 @Composable
 private fun QuickAction(label: String, icon: Int, action: () -> Unit, enabled: Boolean, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.mediumDp.dp)
     Surface(onClick = action, enabled = enabled, modifier = modifier.heightIn(min = 60.dp),
         color = colors.surface.copy(alpha = if (LocalFinanceDark.current) .92f else .87f),
-        shape = RoundedCornerShape(19.dp), border = BorderStroke(1.dp, colors.outlineVariant)) {
+        shape = shape, border = BorderStroke(1.dp, colors.outlineVariant)) {
         Row(Modifier.padding(horizontal = 10.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(29.dp).background(colors.primaryContainer, RoundedCornerShape(9.dp)), contentAlignment = Alignment.Center) {
                 Icon(painterResource(icon), null, Modifier.size(17.dp), tint = colors.onPrimaryContainer)
             }
-            Text(label, style = MaterialTheme.typography.labelMedium, color = if (enabled) colors.onSurface else colors.onSurfaceVariant)
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) colors.onSurface else colors.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }
@@ -679,7 +697,11 @@ private fun HistoryFilterBar(filter: HistoryFilter, wallets: List<Wallet>, open:
     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FinanceSecondaryButton("Bộ lọc", open)
-            if (filter.isActive) TextButton(onClick = reset) { Text("Bỏ lọc") }
+            if (filter.isActive) {
+                Box(Modifier.align(Alignment.CenterVertically)) {
+                    TextButton(onClick = reset) { Text("Bỏ lọc") }
+                }
+            }
         }
         if (filter.isActive) {
             val labels = listOfNotNull(
@@ -695,17 +717,20 @@ private fun HistoryFilterBar(filter: HistoryFilter, wallets: List<Wallet>, open:
 @Composable
 private fun FloatingNavigation(page: Page, navigate: (Page) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val dark = LocalFinanceDark.current
     val tabs = listOf(Page.HOME to "Tổng quan", Page.HISTORY to "Lịch sử", Page.WALLETS to "Ví", Page.SETTINGS to "Cài đặt")
+    val barRadius = (LocalFinanceAppearance.current.corners.largeDp + 4).dp
+    val itemRadius = (LocalFinanceAppearance.current.corners.mediumDp + 3).dp
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 15.dp, vertical = 7.dp), contentAlignment = Alignment.Center) {
-        Surface(Modifier.widthIn(max = 510.dp).fillMaxWidth(), color = colors.surface.copy(alpha = if (LocalFinanceDark.current) .94f else .90f),
-            shape = RoundedCornerShape(27.dp), shadowElevation = 10.dp,
-            border = BorderStroke(1.dp, if (LocalFinanceDark.current) colors.outlineVariant else Color.White)) {
+        Surface(Modifier.widthIn(max = 510.dp).fillMaxWidth(), color = colors.surface.copy(alpha = if (dark) .96f else .94f),
+            shape = RoundedCornerShape(barRadius), shadowElevation = 10.dp,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (dark) .92f else .85f))) {
             Row(Modifier.fillMaxWidth().padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { (screen, label) ->
                     val selected = page == screen || (page == Page.BILLS && screen == Page.HOME)
                     val tone = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
-                    Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(21.dp))
+                    Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(itemRadius))
                         .background(if (selected) colors.primaryContainer else Color.Transparent)
                         .selectable(selected, role = Role.Tab, onClick = { navigate(screen) }).padding(horizontal = 3.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
@@ -716,7 +741,8 @@ private fun FloatingNavigation(page: Page, navigate: (Page) -> Unit) {
                             Page.SETTINGS -> Icon(Icons.Default.Settings, null, Modifier.size(20.dp), tint = tone)
                         }
                         Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = tone,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium)
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -739,13 +765,14 @@ private fun Heading(title: String, subtitle: String, icon: ImageVector? = null) 
 
 @Composable
 private fun PrimaryAction(label: String, action: () -> Unit) {
-    Button(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = RoundedCornerShape(19.dp),
+    val shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.mediumDp.dp)
+    Button(onClick = action, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp), shape = shape,
         contentPadding = PaddingValues(12.dp), elevation = ButtonDefaults.buttonElevation(defaultElevation = 3.dp, pressedElevation = 1.dp)) {
         Box(Modifier.size(29.dp).background(MaterialTheme.colorScheme.onPrimary.copy(alpha = .19f), CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Default.Add, null, Modifier.size(19.dp))
         }
         Spacer(Modifier.width(9.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium)
+        Text(label, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -887,9 +914,11 @@ private fun TotalTile(label: String, amount: Long, income: Boolean, modifier: Mo
                 Box(Modifier.size(25.dp).background(background, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
                     Icon(if (income) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(17.dp), highlight)
                 }
-                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(displayMoney(amount, LocalPrivacy.current.hideSpendingAmounts), style = MaterialTheme.typography.titleMedium, color = highlight)
+            Text(displayMoney(amount, LocalPrivacy.current.hideSpendingAmounts), style = MaterialTheme.typography.titleMedium, color = highlight,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -897,8 +926,13 @@ private fun TotalTile(label: String, amount: Long, income: Boolean, modifier: Mo
 @Composable
 private fun SectionTitle(title: String, action: String?, onClick: () -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        action?.let { TextButton(onClick = onClick) { Text(it) } }
+        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+            maxLines = 1, overflow = TextOverflow.Ellipsis)
+        action?.let {
+            TextButton(onClick = onClick) {
+                Text(it, maxLines = 1, softWrap = false)
+            }
+        }
     }
 }
 
@@ -962,12 +996,19 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (LocalDensity.current.fontScale > 1.3f) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint)
+                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, maxLines = 1, softWrap = false)
                 } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End)
+                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End,
+                        maxLines = 1, softWrap = false)
                 }
-                Text("$detail · ${dateText(entry.day)}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                Text(
+                    "$detail · ${dateTimeText(entry.day, entry.timeMinutes)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }

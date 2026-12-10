@@ -42,27 +42,39 @@ internal data class FinancePaletteSpec(
 private val IndigoSpec = FinancePaletteSpec(
     light = lightColorScheme(
         primary = Color(0xFF4338CA), onPrimary = Color.White, primaryContainer = Color(0xFFE7E7FF),
-        onPrimaryContainer = Color(0xFF29227A), secondaryContainer = Color(0xFFE4EBFF),
-        onSecondaryContainer = Color(0xFF202D64), background = Color(0xFFF1F4FB), onBackground = Color(0xFF17203A),
+        onPrimaryContainer = Color(0xFF29227A),
+        secondary = Color(0xFF4F5D8A), onSecondary = Color.White, secondaryContainer = Color(0xFFE4EBFF),
+        onSecondaryContainer = Color(0xFF202D64),
+        tertiary = Color(0xFFB45309), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE9CC),
+        onTertiaryContainer = Color(0xFF6B2D03),
+        background = Color(0xFFF1F4FB), onBackground = Color(0xFF17203A),
         surface = Color(0xFFFCFDFF), onSurface = Color(0xFF17203A), surfaceVariant = Color(0xFFEDF0F8),
-        onSurfaceVariant = Color(0xFF4F5870), outline = Color(0xFF7B859F), outlineVariant = Color(0xFFDCE2F0),
-        surfaceContainerLow = Color(0xFFF4F6FD), surfaceContainer = Color(0xFFEEF1FA), surfaceContainerHigh = Color(0xFFE9EDF7),
-        surfaceContainerHighest = Color(0xFFE4E9F6),
-        error = Color(0xFFA0313B), errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
+        onSurfaceVariant = Color(0xFF47506A), outline = Color(0xFF707B96), outlineVariant = Color(0xFFD4DCEE),
+        surfaceContainerLow = Color(0xFFF4F6FD), surfaceContainer = Color(0xFFEEF1FA), surfaceContainerHigh = Color(0xFFE7ECF7),
+        surfaceContainerHighest = Color(0xFFE0E6F5),
+        inverseSurface = Color(0xFF1E2740), inverseOnSurface = Color(0xFFF4F6FF), inversePrimary = Color(0xFFC2BCFF),
+        surfaceTint = Color(0xFF4338CA), scrim = Color(0xFF0F172A),
+        error = Color(0xFFA0313B), onError = Color.White, errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
     ),
     dark = darkColorScheme(
         primary = Color(0xFFC2BCFF), onPrimary = Color(0xFF211D60), primaryContainer = Color(0xFF352E77),
-        onPrimaryContainer = Color(0xFFEAE8FF), secondaryContainer = Color(0xFF2E3A66),
-        onSecondaryContainer = Color(0xFFDFE8FF), background = Color(0xFF11162A), onBackground = Color(0xFFF2F4FF),
-        surface = Color(0xFF1B233A), onSurface = Color(0xFFF2F4FF), surfaceVariant = Color(0xFF262F4A),
-        onSurfaceVariant = Color(0xFFC0C8E1), outline = Color(0xFF8794B6), outlineVariant = Color(0xFF343F5E),
-        surfaceContainerLow = Color(0xFF192138), surfaceContainer = Color(0xFF222B43), surfaceContainerHigh = Color(0xFF29334D),
-        surfaceContainerHighest = Color(0xFF323D59),
-        error = Color(0xFFFFB2BB), errorContainer = Color(0xFF532632), onErrorContainer = Color(0xFFFFDDE1)
+        onPrimaryContainer = Color(0xFFEAE8FF),
+        secondary = Color(0xFFB4C4F5), onSecondary = Color(0xFF1D2950), secondaryContainer = Color(0xFF2C3863),
+        onSecondaryContainer = Color(0xFFDFE8FF),
+        tertiary = Color(0xFFFBBF24), onTertiary = Color(0xFF422006), tertiaryContainer = Color(0xFF5C3612),
+        onTertiaryContainer = Color(0xFFFFEDD5),
+        background = Color(0xFF101526), onBackground = Color(0xFFF2F4FF),
+        surface = Color(0xFF182036), onSurface = Color(0xFFF2F4FF), surfaceVariant = Color(0xFF232C46),
+        onSurfaceVariant = Color(0xFFC4CCE6), outline = Color(0xFF8B98BA), outlineVariant = Color(0xFF384466),
+        surfaceContainerLow = Color(0xFF1E2740), surfaceContainer = Color(0xFF242E4B), surfaceContainerHigh = Color(0xFF2B3757),
+        surfaceContainerHighest = Color(0xFF344166),
+        inverseSurface = Color(0xFFF1F4FB), inverseOnSurface = Color(0xFF17203A), inversePrimary = Color(0xFF4338CA),
+        surfaceTint = Color(0xFFC2BCFF), scrim = Color.Black,
+        error = Color(0xFFFFB2BB), onError = Color(0xFF5F111E), errorContainer = Color(0xFF5A2531), onErrorContainer = Color(0xFFFFDDE1)
     ),
     swatch = Color(0xFF4338CA),
     backdropLeftLight = Color(0xFFDAE9FF), backdropRightLight = Color(0xFFE5DCFF),
-    backdropLeftDark = Color(0xFF203B58), backdropRightDark = Color(0xFF342B5B),
+    backdropLeftDark = Color(0xFF1E3754), backdropRightDark = Color(0xFF312859),
     heroStart = Color(0xFF18244C), heroMid = Color(0xFF2B367B), heroEnd = Color(0xFF4146A5),
     heroGlow = Color(0xFF86A9FF), heroFaint = Color(0xFFE1E8FF)
 )
@@ -70,23 +82,35 @@ private val IndigoSpec = FinancePaletteSpec(
 private val EmeraldSpec = FinancePaletteSpec(
     light = lightColorScheme(
         primary = Color(0xFF0F766E), onPrimary = Color.White, primaryContainer = Color(0xFFD5F5EE),
-        onPrimaryContainer = Color(0xFF094944), secondaryContainer = Color(0xFFDDF3EC),
-        onSecondaryContainer = Color(0xFF134B40), background = Color(0xFFF1F8F6), onBackground = Color(0xFF132A27),
+        onPrimaryContainer = Color(0xFF094944),
+        secondary = Color(0xFF3B665D), onSecondary = Color.White, secondaryContainer = Color(0xFFDDF3EC),
+        onSecondaryContainer = Color(0xFF134B40),
+        tertiary = Color(0xFFB45309), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE9CC),
+        onTertiaryContainer = Color(0xFF6B2D03),
+        background = Color(0xFFF1F8F6), onBackground = Color(0xFF132A27),
         surface = Color(0xFFFBFFFE), onSurface = Color(0xFF132A27), surfaceVariant = Color(0xFFEAF3F0),
-        onSurfaceVariant = Color(0xFF47625D), outline = Color(0xFF728E88), outlineVariant = Color(0xFFD4E5E0),
-        surfaceContainerLow = Color(0xFFF3FAF8), surfaceContainer = Color(0xFFECF5F2), surfaceContainerHigh = Color(0xFFE5F0EC),
-        surfaceContainerHighest = Color(0xFFDFECE7),
-        error = Color(0xFFA0313B), errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
+        onSurfaceVariant = Color(0xFF415B56), outline = Color(0xFF6D8983), outlineVariant = Color(0xFFCCE0DA),
+        surfaceContainerLow = Color(0xFFF3FAF8), surfaceContainer = Color(0xFFECF5F2), surfaceContainerHigh = Color(0xFFE4EFEA),
+        surfaceContainerHighest = Color(0xFFDCEAE4),
+        inverseSurface = Color(0xFF19312D), inverseOnSurface = Color(0xFFECF8F5), inversePrimary = Color(0xFF7FE6D4),
+        surfaceTint = Color(0xFF0F766E), scrim = Color(0xFF0F172A),
+        error = Color(0xFFA0313B), onError = Color.White, errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
     ),
     dark = darkColorScheme(
         primary = Color(0xFF7FE6D4), onPrimary = Color(0xFF073B35), primaryContainer = Color(0xFF135049),
-        onPrimaryContainer = Color(0xFFD8FAF3), secondaryContainer = Color(0xFF1F4944),
-        onSecondaryContainer = Color(0xFFD5F3EE), background = Color(0xFF0E1D1B), onBackground = Color(0xFFECF8F5),
-        surface = Color(0xFF162A27), onSurface = Color(0xFFECF8F5), surfaceVariant = Color(0xFF213834),
-        onSurfaceVariant = Color(0xFFB3CFC9), outline = Color(0xFF7E9D97), outlineVariant = Color(0xFF2E4B46),
-        surfaceContainerLow = Color(0xFF142724), surfaceContainer = Color(0xFF1C322E), surfaceContainerHigh = Color(0xFF233B37),
-        surfaceContainerHighest = Color(0xFF2B4540),
-        error = Color(0xFFFFB2BB), errorContainer = Color(0xFF532632), onErrorContainer = Color(0xFFFFDDE1)
+        onPrimaryContainer = Color(0xFFD8FAF3),
+        secondary = Color(0xFFA5D2C7), onSecondary = Color(0xFF123831), secondaryContainer = Color(0xFF1F4944),
+        onSecondaryContainer = Color(0xFFD5F3EE),
+        tertiary = Color(0xFFFBBF24), onTertiary = Color(0xFF422006), tertiaryContainer = Color(0xFF5C3612),
+        onTertiaryContainer = Color(0xFFFFEDD5),
+        background = Color(0xFF0D1B19), onBackground = Color(0xFFECF8F5),
+        surface = Color(0xFF152825), onSurface = Color(0xFFECF8F5), surfaceVariant = Color(0xFF1F3632),
+        onSurfaceVariant = Color(0xFFB8D4CE), outline = Color(0xFF83A29C), outlineVariant = Color(0xFF32514C),
+        surfaceContainerLow = Color(0xFF1A302C), surfaceContainer = Color(0xFF203935), surfaceContainerHigh = Color(0xFF26423D),
+        surfaceContainerHighest = Color(0xFF2E4D48),
+        inverseSurface = Color(0xFFF1F8F6), inverseOnSurface = Color(0xFF132A27), inversePrimary = Color(0xFF0F766E),
+        surfaceTint = Color(0xFF7FE6D4), scrim = Color.Black,
+        error = Color(0xFFFFB2BB), onError = Color(0xFF5F111E), errorContainer = Color(0xFF5A2531), onErrorContainer = Color(0xFFFFDDE1)
     ),
     swatch = Color(0xFF0F766E),
     backdropLeftLight = Color(0xFFCFF5EA), backdropRightLight = Color(0xFFDCEEEB),
@@ -98,23 +122,35 @@ private val EmeraldSpec = FinancePaletteSpec(
 private val OceanSpec = FinancePaletteSpec(
     light = lightColorScheme(
         primary = Color(0xFF0369A1), onPrimary = Color.White, primaryContainer = Color(0xFFD9F0FF),
-        onPrimaryContainer = Color(0xFF094266), secondaryContainer = Color(0xFFDFEEFA),
-        onSecondaryContainer = Color(0xFF164261), background = Color(0xFFF0F6FB), onBackground = Color(0xFF122638),
+        onPrimaryContainer = Color(0xFF094266),
+        secondary = Color(0xFF3E617E), onSecondary = Color.White, secondaryContainer = Color(0xFFDFEEFA),
+        onSecondaryContainer = Color(0xFF164261),
+        tertiary = Color(0xFFB45309), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE9CC),
+        onTertiaryContainer = Color(0xFF6B2D03),
+        background = Color(0xFFF0F6FB), onBackground = Color(0xFF122638),
         surface = Color(0xFFFBFEFF), onSurface = Color(0xFF122638), surfaceVariant = Color(0xFFE9F1F8),
-        onSurfaceVariant = Color(0xFF496074), outline = Color(0xFF748CA1), outlineVariant = Color(0xFFD5E3EF),
-        surfaceContainerLow = Color(0xFFF3F8FD), surfaceContainer = Color(0xFFECF3FA), surfaceContainerHigh = Color(0xFFE5EEF6),
-        surfaceContainerHighest = Color(0xFFDFEAF4),
-        error = Color(0xFFA0313B), errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
+        onSurfaceVariant = Color(0xFF42596D), outline = Color(0xFF6E869C), outlineVariant = Color(0xFFCFDFED),
+        surfaceContainerLow = Color(0xFFF3F8FD), surfaceContainer = Color(0xFFECF3FA), surfaceContainerHigh = Color(0xFFE4EDF6),
+        surfaceContainerHighest = Color(0xFFDCE8F3),
+        inverseSurface = Color(0xFF172B3E), inverseOnSurface = Color(0xFFEDF6FD), inversePrimary = Color(0xFF8CD3FF),
+        surfaceTint = Color(0xFF0369A1), scrim = Color(0xFF0F172A),
+        error = Color(0xFFA0313B), onError = Color.White, errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
     ),
     dark = darkColorScheme(
         primary = Color(0xFF8CD3FF), onPrimary = Color(0xFF073452), primaryContainer = Color(0xFF104B73),
-        onPrimaryContainer = Color(0xFFDDF3FF), secondaryContainer = Color(0xFF1E4460),
-        onSecondaryContainer = Color(0xFFD9EEFF), background = Color(0xFF0D1A26), onBackground = Color(0xFFEDF6FD),
-        surface = Color(0xFF152738), onSurface = Color(0xFFEDF6FD), surfaceVariant = Color(0xFF20354A),
-        onSurfaceVariant = Color(0xFFB5CADC), outline = Color(0xFF7D97B0), outlineVariant = Color(0xFF2D465E),
-        surfaceContainerLow = Color(0xFF132434), surfaceContainer = Color(0xFF1B2F42), surfaceContainerHigh = Color(0xFF22384D),
-        surfaceContainerHighest = Color(0xFF2B4259),
-        error = Color(0xFFFFB2BB), errorContainer = Color(0xFF532632), onErrorContainer = Color(0xFFFFDDE1)
+        onPrimaryContainer = Color(0xFFDDF3FF),
+        secondary = Color(0xFFA9CBE6), onSecondary = Color(0xFF13334B), secondaryContainer = Color(0xFF1E4460),
+        onSecondaryContainer = Color(0xFFD9EEFF),
+        tertiary = Color(0xFFFBBF24), onTertiary = Color(0xFF422006), tertiaryContainer = Color(0xFF5C3612),
+        onTertiaryContainer = Color(0xFFFFEDD5),
+        background = Color(0xFF0C1824), onBackground = Color(0xFFEDF6FD),
+        surface = Color(0xFF142536), onSurface = Color(0xFFEDF6FD), surfaceVariant = Color(0xFF1E3347),
+        onSurfaceVariant = Color(0xFFBACFE1), outline = Color(0xFF819BB4), outlineVariant = Color(0xFF324C66),
+        surfaceContainerLow = Color(0xFF192C40), surfaceContainer = Color(0xFF1F354C), surfaceContainerHigh = Color(0xFF253E58),
+        surfaceContainerHighest = Color(0xFF2E4966),
+        inverseSurface = Color(0xFFF0F6FB), inverseOnSurface = Color(0xFF122638), inversePrimary = Color(0xFF0369A1),
+        surfaceTint = Color(0xFF8CD3FF), scrim = Color.Black,
+        error = Color(0xFFFFB2BB), onError = Color(0xFF5F111E), errorContainer = Color(0xFF5A2531), onErrorContainer = Color(0xFFFFDDE1)
     ),
     swatch = Color(0xFF0369A1),
     backdropLeftLight = Color(0xFFCDE9FF), backdropRightLight = Color(0xFFDCE7FF),
@@ -126,23 +162,35 @@ private val OceanSpec = FinancePaletteSpec(
 private val AmberSpec = FinancePaletteSpec(
     light = lightColorScheme(
         primary = Color(0xFFB45309), onPrimary = Color.White, primaryContainer = Color(0xFFFFE9CC),
-        onPrimaryContainer = Color(0xFF6B2D03), secondaryContainer = Color(0xFFFBEBD8),
-        onSecondaryContainer = Color(0xFF5D3615), background = Color(0xFFFBF6F0), onBackground = Color(0xFF2E1F13),
+        onPrimaryContainer = Color(0xFF6B2D03),
+        secondary = Color(0xFF7A593E), onSecondary = Color.White, secondaryContainer = Color(0xFFFBEBD8),
+        onSecondaryContainer = Color(0xFF5D3615),
+        tertiary = Color(0xFF0F766E), onTertiary = Color.White, tertiaryContainer = Color(0xFFD5F5EE),
+        onTertiaryContainer = Color(0xFF094944),
+        background = Color(0xFFFBF6F0), onBackground = Color(0xFF2E1F13),
         surface = Color(0xFFFFFDFA), onSurface = Color(0xFF2E1F13), surfaceVariant = Color(0xFFF6EDE3),
-        onSurfaceVariant = Color(0xFF6A5645), outline = Color(0xFF96806D), outlineVariant = Color(0xFFEADCCF),
-        surfaceContainerLow = Color(0xFFFDF8F2), surfaceContainer = Color(0xFFF8F0E7), surfaceContainerHigh = Color(0xFFF3E9DE),
-        surfaceContainerHighest = Color(0xFFEEE2D5),
-        error = Color(0xFFA0313B), errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
+        onSurfaceVariant = Color(0xFF624E3E), outline = Color(0xFF8E7866), outlineVariant = Color(0xFFE5D4C5),
+        surfaceContainerLow = Color(0xFFFDF8F2), surfaceContainer = Color(0xFFF8F0E7), surfaceContainerHigh = Color(0xFFF2E7DB),
+        surfaceContainerHighest = Color(0xFFECE0D2),
+        inverseSurface = Color(0xFF36261A), inverseOnSurface = Color(0xFFFCF3EA), inversePrimary = Color(0xFFFFC982),
+        surfaceTint = Color(0xFFB45309), scrim = Color(0xFF1C130C),
+        error = Color(0xFFA0313B), onError = Color.White, errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
     ),
     dark = darkColorScheme(
         primary = Color(0xFFFFC982), onPrimary = Color(0xFF4D2300), primaryContainer = Color(0xFF6E3809),
-        onPrimaryContainer = Color(0xFFFFEDD6), secondaryContainer = Color(0xFF533923),
-        onSecondaryContainer = Color(0xFFFAE6D2), background = Color(0xFF1F1610), onBackground = Color(0xFFFCF3EA),
-        surface = Color(0xFF2C2017), onSurface = Color(0xFFFCF3EA), surfaceVariant = Color(0xFF3C2D22),
-        onSurfaceVariant = Color(0xFFD8C2AF), outline = Color(0xFFA48C78), outlineVariant = Color(0xFF513E30),
-        surfaceContainerLow = Color(0xFF291E15), surfaceContainer = Color(0xFF34271D), surfaceContainerHigh = Color(0xFF3E3024),
-        surfaceContainerHighest = Color(0xFF49392C),
-        error = Color(0xFFFFB2BB), errorContainer = Color(0xFF532632), onErrorContainer = Color(0xFFFFDDE1)
+        onPrimaryContainer = Color(0xFFFFEDD6),
+        secondary = Color(0xFFE2C3A6), onSecondary = Color(0xFF3E2816), secondaryContainer = Color(0xFF533923),
+        onSecondaryContainer = Color(0xFFFAE6D2),
+        tertiary = Color(0xFF7FE6D4), onTertiary = Color(0xFF073B35), tertiaryContainer = Color(0xFF135049),
+        onTertiaryContainer = Color(0xFFD8FAF3),
+        background = Color(0xFF1C140E), onBackground = Color(0xFFFCF3EA),
+        surface = Color(0xFF291E15), onSurface = Color(0xFFFCF3EA), surfaceVariant = Color(0xFF392B20),
+        onSurfaceVariant = Color(0xFFDCC7B5), outline = Color(0xFFA9917D), outlineVariant = Color(0xFF584334),
+        surfaceContainerLow = Color(0xFF31241A), surfaceContainer = Color(0xFF3A2B20), surfaceContainerHigh = Color(0xFF443326),
+        surfaceContainerHighest = Color(0xFF503C2E),
+        inverseSurface = Color(0xFFFBF6F0), inverseOnSurface = Color(0xFF2E1F13), inversePrimary = Color(0xFFB45309),
+        surfaceTint = Color(0xFFFFC982), scrim = Color.Black,
+        error = Color(0xFFFFB2BB), onError = Color(0xFF5F111E), errorContainer = Color(0xFF5A2531), onErrorContainer = Color(0xFFFFDDE1)
     ),
     swatch = Color(0xFFB45309),
     backdropLeftLight = Color(0xFFFFE5C2), backdropRightLight = Color(0xFFFCE0D2),
@@ -154,23 +202,35 @@ private val AmberSpec = FinancePaletteSpec(
 private val RoseSpec = FinancePaletteSpec(
     light = lightColorScheme(
         primary = Color(0xFFBE185D), onPrimary = Color.White, primaryContainer = Color(0xFFFFE1EE),
-        onPrimaryContainer = Color(0xFF6E0B34), secondaryContainer = Color(0xFFFBE4EE),
-        onSecondaryContainer = Color(0xFF5F1D3A), background = Color(0xFFFBF3F7), onBackground = Color(0xFF2F1722),
+        onPrimaryContainer = Color(0xFF6E0B34),
+        secondary = Color(0xFF7E4D64), onSecondary = Color.White, secondaryContainer = Color(0xFFFBE4EE),
+        onSecondaryContainer = Color(0xFF5F1D3A),
+        tertiary = Color(0xFFB45309), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE9CC),
+        onTertiaryContainer = Color(0xFF6B2D03),
+        background = Color(0xFFFBF3F7), onBackground = Color(0xFF2F1722),
         surface = Color(0xFFFFFCFD), onSurface = Color(0xFF2F1722), surfaceVariant = Color(0xFFF6EAF0),
-        onSurfaceVariant = Color(0xFF6B4F5C), outline = Color(0xFF987B89), outlineVariant = Color(0xFFEAD7E0),
-        surfaceContainerLow = Color(0xFFFDF5F9), surfaceContainer = Color(0xFFF8EDF2), surfaceContainerHigh = Color(0xFFF3E5EC),
-        surfaceContainerHighest = Color(0xFFEEDEE6),
-        error = Color(0xFFA0313B), errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
+        onSurfaceVariant = Color(0xFF634855), outline = Color(0xFF8F7381), outlineVariant = Color(0xFFE6D0DA),
+        surfaceContainerLow = Color(0xFFFDF5F9), surfaceContainer = Color(0xFFF8EDF2), surfaceContainerHigh = Color(0xFFF2E3EA),
+        surfaceContainerHighest = Color(0xFFECDCE4),
+        inverseSurface = Color(0xFF381E2A), inverseOnSurface = Color(0xFFFDF1F6), inversePrimary = Color(0xFFFFB1CE),
+        surfaceTint = Color(0xFFBE185D), scrim = Color(0xFF1F0F17),
+        error = Color(0xFFA0313B), onError = Color.White, errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
     ),
     dark = darkColorScheme(
         primary = Color(0xFFFFB1CE), onPrimary = Color(0xFF570829), primaryContainer = Color(0xFF7C1742),
-        onPrimaryContainer = Color(0xFFFFE4EE), secondaryContainer = Color(0xFF58293E),
-        onSecondaryContainer = Color(0xFFFCE0EC), background = Color(0xFF201119), onBackground = Color(0xFFFDF1F6),
-        surface = Color(0xFF2D1A24), onSurface = Color(0xFFFDF1F6), surfaceVariant = Color(0xFF3D2632),
-        onSurfaceVariant = Color(0xFFD9BCC9), outline = Color(0xFFA68695), outlineVariant = Color(0xFF543645),
-        surfaceContainerLow = Color(0xFF2A1821), surfaceContainer = Color(0xFF35202B), surfaceContainerHigh = Color(0xFF402834),
-        surfaceContainerHighest = Color(0xFF4B303E),
-        error = Color(0xFFFFB2BB), errorContainer = Color(0xFF532632), onErrorContainer = Color(0xFFFFDDE1)
+        onPrimaryContainer = Color(0xFFFFE4EE),
+        secondary = Color(0xFFE3B9CC), onSecondary = Color(0xFF421C2E), secondaryContainer = Color(0xFF58293E),
+        onSecondaryContainer = Color(0xFFFCE0EC),
+        tertiary = Color(0xFFFBBF24), onTertiary = Color(0xFF422006), tertiaryContainer = Color(0xFF5C3612),
+        onTertiaryContainer = Color(0xFFFFEDD5),
+        background = Color(0xFF1D1017), onBackground = Color(0xFFFDF1F6),
+        surface = Color(0xFF2A1821), onSurface = Color(0xFFFDF1F6), surfaceVariant = Color(0xFF3A242F),
+        onSurfaceVariant = Color(0xFFDDC1CE), outline = Color(0xFFAA8A99), outlineVariant = Color(0xFF593949),
+        surfaceContainerLow = Color(0xFF321E28), surfaceContainer = Color(0xFF3C2530), surfaceContainerHigh = Color(0xFF462C39),
+        surfaceContainerHighest = Color(0xFF523443),
+        inverseSurface = Color(0xFFFBF3F7), inverseOnSurface = Color(0xFF2F1722), inversePrimary = Color(0xFFBE185D),
+        surfaceTint = Color(0xFFFFB1CE), scrim = Color.Black,
+        error = Color(0xFFFFB2BB), onError = Color(0xFF5F111E), errorContainer = Color(0xFF5A2531), onErrorContainer = Color(0xFFFFDDE1)
     ),
     swatch = Color(0xFFBE185D),
     backdropLeftLight = Color(0xFFFFD8EA), backdropRightLight = Color(0xFFEDE0FF),
@@ -182,23 +242,35 @@ private val RoseSpec = FinancePaletteSpec(
 private val SlateSpec = FinancePaletteSpec(
     light = lightColorScheme(
         primary = Color(0xFF334155), onPrimary = Color.White, primaryContainer = Color(0xFFE2E8F0),
-        onPrimaryContainer = Color(0xFF1E293B), secondaryContainer = Color(0xFFE6EBF2),
-        onSecondaryContainer = Color(0xFF263345), background = Color(0xFFF4F6F8), onBackground = Color(0xFF18202A),
+        onPrimaryContainer = Color(0xFF1E293B),
+        secondary = Color(0xFF475569), onSecondary = Color.White, secondaryContainer = Color(0xFFE6EBF2),
+        onSecondaryContainer = Color(0xFF263345),
+        tertiary = Color(0xFFB45309), onTertiary = Color.White, tertiaryContainer = Color(0xFFFFE9CC),
+        onTertiaryContainer = Color(0xFF6B2D03),
+        background = Color(0xFFF4F6F8), onBackground = Color(0xFF18202A),
         surface = Color(0xFFFFFFFF), onSurface = Color(0xFF18202A), surfaceVariant = Color(0xFFECEFF3),
-        onSurfaceVariant = Color(0xFF526071), outline = Color(0xFF7D8B9C), outlineVariant = Color(0xFFD8DFE8),
-        surfaceContainerLow = Color(0xFFF7F9FB), surfaceContainer = Color(0xFFF0F3F6), surfaceContainerHigh = Color(0xFFEAEFF4),
-        surfaceContainerHighest = Color(0xFFE3E9F0),
-        error = Color(0xFFA0313B), errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
+        onSurfaceVariant = Color(0xFF4B596A), outline = Color(0xFF768496), outlineVariant = Color(0xFFD2DAE4),
+        surfaceContainerLow = Color(0xFFF7F9FB), surfaceContainer = Color(0xFFF0F3F6), surfaceContainerHigh = Color(0xFFE8EEF4),
+        surfaceContainerHighest = Color(0xFFE0E7EF),
+        inverseSurface = Color(0xFF1F2732), inverseOnSurface = Color(0xFFF1F5F9), inversePrimary = Color(0xFFCBD5E1),
+        surfaceTint = Color(0xFF334155), scrim = Color(0xFF0F172A),
+        error = Color(0xFFA0313B), onError = Color.White, errorContainer = Color(0xFFFFE8EA), onErrorContainer = Color(0xFF741D26)
     ),
     dark = darkColorScheme(
         primary = Color(0xFFCBD5E1), onPrimary = Color(0xFF1E293B), primaryContainer = Color(0xFF334155),
-        onPrimaryContainer = Color(0xFFF1F5F9), secondaryContainer = Color(0xFF2D3848),
-        onSecondaryContainer = Color(0xFFE2E8F0), background = Color(0xFF11151B), onBackground = Color(0xFFF1F5F9),
-        surface = Color(0xFF1A2029), onSurface = Color(0xFFF1F5F9), surfaceVariant = Color(0xFF252D39),
-        onSurfaceVariant = Color(0xFFBAC4D1), outline = Color(0xFF8692A2), outlineVariant = Color(0xFF343F4F),
-        surfaceContainerLow = Color(0xFF181E26), surfaceContainer = Color(0xFF202732), surfaceContainerHigh = Color(0xFF27303D),
-        surfaceContainerHighest = Color(0xFF303A49),
-        error = Color(0xFFFFB2BB), errorContainer = Color(0xFF532632), onErrorContainer = Color(0xFFFFDDE1)
+        onPrimaryContainer = Color(0xFFF1F5F9),
+        secondary = Color(0xFFB6C2D1), onSecondary = Color(0xFF1F2937), secondaryContainer = Color(0xFF2D3848),
+        onSecondaryContainer = Color(0xFFE2E8F0),
+        tertiary = Color(0xFFFBBF24), onTertiary = Color(0xFF422006), tertiaryContainer = Color(0xFF5C3612),
+        onTertiaryContainer = Color(0xFFFFEDD5),
+        background = Color(0xFF10141A), onBackground = Color(0xFFF1F5F9),
+        surface = Color(0xFF192029), onSurface = Color(0xFFF1F5F9), surfaceVariant = Color(0xFF232C38),
+        onSurfaceVariant = Color(0xFFC0CAD7), outline = Color(0xFF8A96A6), outlineVariant = Color(0xFF384454),
+        surfaceContainerLow = Color(0xFF1F2733), surfaceContainer = Color(0xFF252F3D), surfaceContainerHigh = Color(0xFF2D3848),
+        surfaceContainerHighest = Color(0xFF364356),
+        inverseSurface = Color(0xFFF4F6F8), inverseOnSurface = Color(0xFF18202A), inversePrimary = Color(0xFF334155),
+        surfaceTint = Color(0xFFCBD5E1), scrim = Color.Black,
+        error = Color(0xFFFFB2BB), onError = Color(0xFF5F111E), errorContainer = Color(0xFF5A2531), onErrorContainer = Color(0xFFFFDDE1)
     ),
     swatch = Color(0xFF334155),
     backdropLeftLight = Color(0xFFDDE5EE), backdropRightLight = Color(0xFFE5E9F0),
@@ -339,12 +411,16 @@ internal fun FinanceBackdrop() {
 @Composable
 internal fun FinanceCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val corners = LocalFinanceAppearance.current.corners
+    val dark = LocalFinanceDark.current
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(corners.cardDp.dp),
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
-        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = .76f))
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (dark) .90f else .82f)
+        )
     ) {
         Column(Modifier.fillMaxWidth(), content = content)
     }

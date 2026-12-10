@@ -57,7 +57,8 @@ data class Entry(
     val targetId: Long? = null,
     val category: String = "",
     val note: String = "",
-    val day: Long = LocalDate.now().toEpochDay()
+    val day: Long = LocalDate.now().toEpochDay(),
+    @ColumnInfo(defaultValue = "-1") val timeMinutes: Int = -1
 )
 
 @Dao
@@ -77,7 +78,7 @@ interface FinanceDao {
         ), 0) FROM Wallet WHERE id = :id
     """)
     suspend fun walletBalance(id: Long): Long?
-    @Query("SELECT * FROM Entry ORDER BY day DESC, id DESC") suspend fun entries(): List<Entry>
+    @Query("SELECT * FROM Entry ORDER BY day DESC, timeMinutes DESC, id DESC") suspend fun entries(): List<Entry>
     @Query("SELECT * FROM Entry WHERE id = :id") suspend fun entry(id: Long): Entry?
     @Query("SELECT * FROM Bill ORDER BY dueDay, id") suspend fun bills(): List<Bill>
     @Query("SELECT * FROM Bill WHERE id = :id") suspend fun bill(id: Long): Bill?
@@ -103,7 +104,7 @@ interface FinanceDao {
     @Query("DELETE FROM Bill WHERE id = :id AND paidEntryId IS NULL") suspend fun deleteUnpaidBill(id: Long): Int
 }
 
-@Database(entities = [Wallet::class, Entry::class, Bill::class, SavedPlan::class, CategoryBudget::class], version = 4)
+@Database(entities = [Wallet::class, Entry::class, Bill::class, SavedPlan::class, CategoryBudget::class], version = 5)
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun finance(): FinanceDao
 
@@ -137,9 +138,15 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE Entry ADD COLUMN timeMinutes INTEGER NOT NULL DEFAULT -1")
+            }
+        }
+
         internal fun get(context: android.content.Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "finance.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
 }
@@ -298,7 +305,9 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         }) { database.setWalletArchived(walletId, archived) }
 
     internal fun adjustWallet(walletId: Long, expected: Long, actual: Long, reason: String, complete: (Boolean) -> Unit) =
-        mutate(complete) { database.adjustWallet(walletId, expected, actual, reason, LocalDate.now().toEpochDay()) }
+        mutate(complete) {
+            database.adjustWallet(walletId, expected, actual, reason, LocalDate.now().toEpochDay(), currentTimeMinutes())
+        }
 
     fun save(entry: Entry, complete: (Boolean) -> Unit) = mutate(complete) { database.saveLedgerEntry(entry) }
 
@@ -330,8 +339,8 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    internal fun markBillPaid(bill: Bill, walletId: Long, amount: Long, day: Long, complete: (Boolean) -> Unit) =
-        mutateBills(complete) { payBill(database, bill, walletId, amount, day) }
+    internal fun markBillPaid(bill: Bill, walletId: Long, amount: Long, day: Long, timeMinutes: Int = -1, complete: (Boolean) -> Unit) =
+        mutateBills(complete) { payBill(database, bill, walletId, amount, day, timeMinutes) }
 
     internal fun removeBill(bill: Bill, complete: (Boolean) -> Unit) = mutateBills(complete) { dao.deleteUnpaidBill(bill.id) > 0 }
 
@@ -350,6 +359,9 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     internal fun restoreFinance(backup: FinanceSnapshot, complete: (Boolean) -> Unit) =
         mutateBills(complete) {
             database.replaceFinance(backup)
+            if (resolveDefaultWalletId(backup.ledger.wallets, defaultWalletId.value) == null) {
+                setDefaultWallet(null)
+            }
             true
         }
 

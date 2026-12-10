@@ -497,14 +497,14 @@ internal fun FinanceDataSettingsCard(
                             shape = CircleShape,
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                        ) { Text("Khôi phục từ tệp", maxLines = 1) }
+                        ) { Text("Khôi phục từ tệp", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         OutlinedButton(
                             enabled = !dataFileState.busy,
                             onClick = { onPickDataFile(FinanceFileAction.CSV) },
                             shape = CircleShape,
                             modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp)
-                        ) { Text("Xuất CSV", maxLines = 1) }
+                        ) { Text("Xuất CSV", maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     }
                 }
                 if (dataFileState.busy) {

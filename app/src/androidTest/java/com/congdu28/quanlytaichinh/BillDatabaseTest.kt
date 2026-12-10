@@ -79,7 +79,7 @@ class BillDatabaseTest {
             old.execSQL("INSERT INTO Entry (id, type, amount, walletId, category, note, day) VALUES (1, 'EXPENSE', 55000, 1, 'Hóa đơn', 'Điện', 20000)")
             old.execSQL("INSERT INTO Bill (id, title, amount, dueDay, repeat, monthAnchor, paidEntryId, nextCreated) VALUES (1, 'Điện', 55000, 20000, 'ONCE', 1, 1, 0)")
         }
-        migration.runMigrationsAndValidate(name, 4, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4).close()
+        migration.runMigrationsAndValidate(name, 5, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, FinanceDatabase.MIGRATION_4_5).close()
         val db = Room.databaseBuilder(context, FinanceDatabase::class.java, name).build()
         try {
             val oldPlan = BalancePlan(20002, 100_000)

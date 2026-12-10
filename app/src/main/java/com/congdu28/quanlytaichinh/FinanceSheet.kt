@@ -27,14 +27,23 @@ internal fun FinanceSheet(
     val state = rememberModalBottomSheetState(skipPartiallyExpanded = true,
         confirmValueChange = { it != SheetValue.Hidden || canDismiss })
     val colors = MaterialTheme.colorScheme
-    ModalBottomSheet(onDismissRequest = { if (canDismiss) onDismissRequest() }, sheetState = state,
-        sheetMaxWidth = 560.dp, shape = RoundedCornerShape(topStart = 31.dp, topEnd = 31.dp),
-        scrimColor = Color(0xFF11162D).copy(alpha = .48f), containerColor = colors.surface,
-        tonalElevation = 0.dp, dragHandle = {
+    val dark = LocalFinanceDark.current
+    val corners = LocalFinanceAppearance.current.corners
+    ModalBottomSheet(
+        onDismissRequest = { if (canDismiss) onDismissRequest() },
+        sheetState = state,
+        sheetMaxWidth = 560.dp,
+        shape = RoundedCornerShape(topStart = (corners.largeDp + 4).dp, topEnd = (corners.largeDp + 4).dp),
+        scrimColor = if (dark) Color.Black.copy(alpha = .64f) else Color(0xFF0F172A).copy(alpha = .42f),
+        containerColor = colors.surface,
+        contentColor = colors.onSurface,
+        tonalElevation = 0.dp,
+        dragHandle = {
             Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 11.dp), contentAlignment = Alignment.Center) {
                 Box(Modifier.size(34.dp, 4.dp).background(colors.outlineVariant, CircleShape))
             }
-        }) {
+        }
+    ) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             ProvideTextStyle(MaterialTheme.typography.headlineSmall) { title() }
             Box(Modifier.weight(1f, fill = false).fillMaxWidth().padding(top = 12.dp, bottom = 12.dp)) {

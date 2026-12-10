@@ -81,7 +81,10 @@ internal fun PendingTransactionsCard(
                                 ) {
                                     StatusBadge(item.sourceApp, false)
                                     Text(
-                                        item.category.ifBlank { item.type.label },
+                                        listOfNotNull(
+                                            item.category.ifBlank { item.type.label },
+                                            timeText(item.timeMinutes).takeIf { it.isNotEmpty() }
+                                        ).joinToString(" · "),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.onSurfaceVariant
                                     )

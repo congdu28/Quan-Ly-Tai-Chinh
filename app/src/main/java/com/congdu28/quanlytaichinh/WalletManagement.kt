@@ -13,14 +13,14 @@ internal suspend fun FinanceDatabase.setWalletArchived(walletId: Long, archived:
     dao.setWalletArchived(walletId, archived) > 0
 }
 
-internal suspend fun FinanceDatabase.adjustWallet(walletId: Long, expected: Long, actual: Long, reason: String, day: Long): Boolean {
+internal suspend fun FinanceDatabase.adjustWallet(walletId: Long, expected: Long, actual: Long, reason: String, day: Long, timeMinutes: Int = -1): Boolean {
     val note = reason.trim()
     val difference = walletDifference(expected, actual)
     if (difference == null || difference == 0L || note.length !in 1..100) return false
     return withTransaction {
         val dao = finance()
         if (dao.wallet(walletId)?.archived != false || dao.walletBalance(walletId) != expected) return@withTransaction false
-        dao.insert(Entry(type = EntryType.ADJUSTMENT, amount = difference, walletId = walletId, note = note, day = day))
+        dao.insert(Entry(type = EntryType.ADJUSTMENT, amount = difference, walletId = walletId, note = note, day = day, timeMinutes = timeMinutes))
         true
     }
 }

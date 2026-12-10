@@ -51,10 +51,17 @@ internal fun BillCard(bill: Bill, entry: Entry?, currentDate: LocalDate, canPay:
             Text(detail, style = MaterialTheme.typography.bodyMedium,
                 color = if (entry == null && bill.dueDay < today) colors.error else colors.onSurfaceVariant)
             if (bill.repeat != BillRepeat.ONCE) Text(bill.repeat.label, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 if (entry == null) {
-                    if (canPay) Button(onClick = pay) { Text("Thanh toán") }
-                    FinanceSecondaryButton("Sửa", edit)
+                    if (canPay) {
+                        Button(onClick = pay, modifier = Modifier.align(Alignment.CenterVertically)) {
+                            Text("Thanh toán")
+                        }
+                    }
+                    FinanceSecondaryButton("Sửa", edit, Modifier.align(Alignment.CenterVertically))
                 } else {
                     TextButton(onClick = undo) { Text("Hủy thanh toán") }
                 }
@@ -105,12 +112,13 @@ internal fun BillEditor(bill: Bill?, dismiss: () -> Unit, delete: () -> Unit, sa
 @Composable
 internal fun BillPaymentSheet(bill: Bill, wallets: List<Wallet>, dismiss: () -> Unit,
                               defaultWalletId: Long? = null,
-                              pay: (Long, Long, Long, () -> Unit) -> Unit) {
+                              pay: (Long, Long, Long, Int, () -> Unit) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val today = LocalDate.now().toEpochDay()
     var walletId by rememberSaveable { mutableStateOf(resolveDefaultWalletId(wallets, defaultWalletId) ?: wallets.singleOrNull()?.id) }
     var amount by rememberSaveable { mutableStateOf(bill.amount.toString()) }
     var paymentDay by rememberSaveable { mutableLongStateOf(today) }
+    var paymentTime by rememberSaveable { mutableIntStateOf(currentTimeMinutes()) }
     var busy by remember { mutableStateOf(false) }
     val wallet = wallets.find { it.id == walletId }
     val amountValue = amount.toLongOrNull()?.takeIf { it in 1..MAX_AMOUNT }
@@ -122,13 +130,14 @@ internal fun BillPaymentSheet(bill: Bill, wallets: List<Wallet>, dismiss: () -> 
                 AmountField(amount, { amount = it }, "Số tiền đã trả", Modifier.testTag("bill-payment-amount"))
                 Choice("Ví thanh toán", wallet, wallets, Wallet::name) { walletId = it.id }
                 DateField("Ngày thanh toán", paymentDay, latest = today) { paymentDay = it }
+                TimeField("Giờ thanh toán", paymentTime) { paymentTime = it }
             }
         },
         confirmButton = {
             Button(enabled = !busy && amountValue != null && wallet != null, onClick = {
                 busy = true
                 keyboard?.hide()
-                pay(requireNotNull(wallet).id, requireNotNull(amountValue), paymentDay) { busy = false }
+                pay(requireNotNull(wallet).id, requireNotNull(amountValue), paymentDay, paymentTime) { busy = false }
             }) { Text("Ghi thanh toán") }
         },
         dismissButton = { TextButton(onClick = dismiss, enabled = !busy) { Text("Hủy") } })

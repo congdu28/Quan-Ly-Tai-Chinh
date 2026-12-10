@@ -39,12 +39,18 @@ internal class FinanceDataFiles(
                     when (action) {
                         FinanceFileAction.BACKUP -> {
                             val json = FinanceBackup.encode(snapshot())
-                            requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use { it.write(json) }
+                            openWritableStream(uri).bufferedWriter(Charsets.UTF_8).use {
+                                it.write(json)
+                                it.flush()
+                            }
                             FinanceDataFileState(message = "Đã lưu bản sao lưu")
                         }
                         FinanceFileAction.CSV -> {
                             val ledger = snapshot().ledger
-                            requireNotNull(resolver.openOutputStream(uri, "wt")).bufferedWriter(Charsets.UTF_8).use(ledger::writeCsv)
+                            openWritableStream(uri).bufferedWriter(Charsets.UTF_8).use {
+                                ledger.writeCsv(it)
+                                it.flush()
+                            }
                             FinanceDataFileState(message = "Đã xuất lịch sử giao dịch")
                         }
                         FinanceFileAction.RESTORE -> FinanceDataFileState(
@@ -78,4 +84,11 @@ internal class FinanceDataFiles(
     fun dismissRestore() = mutableState.update { if (it.busy) it else FinanceDataFileState() }
     fun consumeMessage(message: String) = mutableState.update { if (it.message == message) it.copy(message = null, restored = false) else it }
     fun unavailable() = mutableState.update { it.copy(message = "Thiết bị chưa mở được trình chọn tệp.") }
+
+    private fun openWritableStream(uri: Uri) =
+        listOf("wt", "w", null).firstNotNullOfOrNull { mode ->
+            runCatching {
+                if (mode == null) resolver.openOutputStream(uri) else resolver.openOutputStream(uri, mode)
+            }.getOrNull()
+        } ?: throw IllegalStateException("Cannot open output stream for $uri")
 }

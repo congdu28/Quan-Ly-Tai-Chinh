@@ -19,11 +19,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -112,6 +115,9 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
     }
     var note by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableStateOf(seed?.note ?: qr?.note ?: receipt?.note.orEmpty()) }
     var day by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableLongStateOf(seed?.day ?: receipt?.day ?: LocalDate.now().toEpochDay()) }
+    var timeMinutes by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
+        mutableIntStateOf(seed?.timeMinutes?.takeIf { it in 0..1439 } ?: currentTimeMinutes())
+    }
     var busy by remember { mutableStateOf(false) }
     val targets = wallets.filter { it.id != walletId }
     val activeTarget = targets.find { it.id == targetId } ?: targets.firstOrNull()
@@ -161,6 +167,7 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                     Choice("Danh mục", category, categoryOptions, { it }) { category = it }
                 }
                 DateField("Ngày giao dịch", day, latest = LocalDate.now().toEpochDay()) { day = it }
+                TimeField("Giờ giao dịch", timeMinutes) { timeMinutes = it }
                 FinanceField(note, { note = it.take(100) }, "Ghi chú (tùy chọn)")
                 if (entry != null) TextButton(enabled = !busy, onClick = delete) {
                     Text("Xóa giao dịch", color = MaterialTheme.colorScheme.error)
@@ -171,7 +178,7 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
             Button(enabled = valid && !busy && !reading, onClick = {
                 busy = true
                 save(Entry(entry?.id ?: 0, type, requireNotNull(amount), requireNotNull(walletId),
-                    if (transfer) activeTarget?.id else null, category, note.trim(), day)) { busy = false }
+                    if (transfer) activeTarget?.id else null, category, note.trim(), day, timeMinutes)) { busy = false }
             }) { Text("Lưu giao dịch") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(if (qr == null && receipt == null) "Hủy" else "Quay lại") } })
@@ -200,30 +207,47 @@ internal fun FinanceField(value: String, change: (String) -> Unit, label: String
                           textStyle: TextStyle = MaterialTheme.typography.bodyLarge, keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
                           isError: Boolean = false) {
     val colors = MaterialTheme.colorScheme
+    val dark = LocalFinanceDark.current
+    val container = if (dark) colors.surfaceContainerHigh else colors.surfaceContainerLow
+    val radius = LocalFinanceAppearance.current.corners.mediumDp.dp
     OutlinedTextField(value, change, modifier.fillMaxWidth(), label = { Text(label) }, placeholder = placeholder,
         suffix = suffix, supportingText = supportingText, minLines = minLines, singleLine = minLines == 1,
-        textStyle = textStyle, keyboardOptions = keyboardOptions, isError = isError, shape = RoundedCornerShape(17.dp),
-        colors = OutlinedTextFieldDefaults.colors(focusedContainerColor = colors.surfaceVariant.copy(alpha = .64f),
-            unfocusedContainerColor = colors.surfaceVariant.copy(alpha = .64f), unfocusedBorderColor = colors.outlineVariant))
+        textStyle = textStyle, keyboardOptions = keyboardOptions, isError = isError, shape = RoundedCornerShape(radius),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = container,
+            unfocusedContainerColor = container,
+            errorContainerColor = colors.errorContainer.copy(alpha = if (dark) 0.35f else 0.45f),
+            focusedBorderColor = colors.primary,
+            unfocusedBorderColor = colors.outlineVariant
+        ))
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EntryTypeSelector(current: EntryType, enabled: Boolean, select: (EntryType) -> Unit) {
     val colors = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    val largeFont = LocalDensity.current.fontScale > 1.3f
+    val options = listOf(EntryType.EXPENSE to "Chi", EntryType.INCOME to "Thu", EntryType.TRANSFER to "Chuyển ví")
+    Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Text("Loại giao dịch", style = MaterialTheme.typography.labelLarge, color = colors.onSurfaceVariant)
-        Surface(shape = RoundedCornerShape(18.dp), color = colors.surfaceVariant) {
-            FlowRow(Modifier.fillMaxWidth().padding(4.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                listOf(EntryType.EXPENSE to "Chi", EntryType.INCOME to "Thu", EntryType.TRANSFER to "Chuyển ví").forEach { (type, label) ->
-                    val selected = current == type
-                    Surface(Modifier.weight(1f).heightIn(min = 48.dp).clip(CircleShape)
-                        .selectable(selected, enabled = enabled, role = Role.Tab, onClick = { select(type) }), shape = CircleShape,
-                        color = if (selected) colors.primaryContainer else colors.surfaceVariant) {
-                        Box(Modifier.padding(horizontal = 6.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-                            Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant)
-                        }
+        Surface(
+            shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.mediumDp.dp),
+            color = colors.surfaceContainerLow,
+            border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f))
+        ) {
+            if (largeFont) {
+                Column(Modifier.fillMaxWidth().padding(4.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    options.forEach { (type, label) ->
+                        EntryTypePill(label, current == type, enabled, Modifier.fillMaxWidth()) { select(type) }
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().padding(4.dp).selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    options.forEach { (type, label) ->
+                        EntryTypePill(label, current == type, enabled, Modifier.weight(1f)) { select(type) }
                     }
                 }
             }
@@ -232,13 +256,44 @@ private fun EntryTypeSelector(current: EntryType, enabled: Boolean, select: (Ent
 }
 
 @Composable
+private fun EntryTypePill(label: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = modifier.heightIn(min = 44.dp).clip(CircleShape)
+            .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick),
+        shape = CircleShape,
+        color = if (selected) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
+    ) {
+        Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
 internal fun <T> Choice(label: String, current: T?, options: List<T>, text: (T) -> String, select: (T) -> Unit) {
     var expanded by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.mediumDp.dp)
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val width = maxWidth
         FieldSelector(label, current?.let(text) ?: "Chọn $label", Icons.Default.KeyboardArrowDown) { expanded = true }
-        DropdownMenu(expanded, { expanded = false }, modifier = Modifier.width(width), shape = RoundedCornerShape(18.dp),
-            containerColor = MaterialTheme.colorScheme.surface) {
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.width(width),
+            shape = shape,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 6.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        ) {
             options.forEach { option ->
                 DropdownMenuItem(text = { Text(text(option)) }, onClick = { select(option); expanded = false },
                     trailingIcon = if (current == option) ({ Icon(Icons.Default.Check, "Đang chọn", tint = MaterialTheme.colorScheme.primary) }) else null)
@@ -255,6 +310,78 @@ internal fun DateField(label: String, value: Long?, earliest: Long? = null, late
         val initial = (value ?: LocalDate.now().toEpochDay()).coerceIn(earliest ?: Long.MIN_VALUE, latest ?: Long.MAX_VALUE)
         SelectDateSheet(label, initial, earliest, latest, { selecting = false }, change)
     }
+}
+
+@Composable
+internal fun TimeField(label: String, value: Int, change: (Int) -> Unit) {
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    val display = if (value in 0..1439) timeText(value) else "Chọn giờ"
+    FieldSelector(label, display, Icons.Default.DateRange, modifier = Modifier.testTag("time-field")) { selecting = true }
+    if (selecting) {
+        val initial = if (value in 0..1439) value else currentTimeMinutes()
+        SelectTimeSheet(label, initial, { selecting = false }, change)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun SelectTimeSheet(label: String, initial: Int, dismiss: () -> Unit, change: (Int) -> Unit) {
+    var showClock by rememberSaveable { mutableStateOf(false) }
+    var digits by rememberSaveable { mutableStateOf(timeText(initial).filter { it in '0'..'9' }) }
+    val formatted = listOf(digits.take(2), digits.drop(2).take(2)).filter(String::isNotEmpty).joinToString(":")
+    val typed = parseTimeDigits(digits)
+    val clockBase = typed ?: initial
+    val clockState = if (showClock) rememberTimePickerState(
+        initialHour = clockBase / 60,
+        initialMinute = clockBase % 60,
+        is24Hour = true
+    ) else null
+    val selected = if (clockState == null) typed else (clockState.hour * 60 + clockState.minute)
+
+    FinanceSheet(
+        onDismissRequest = dismiss,
+        title = { Text(label) },
+        text = {
+            DialogFields {
+                if (clockState != null) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TimePicker(state = clockState)
+                    }
+                    FinanceSecondaryButton("Nhập giờ", {
+                        digits = timeText(clockState.hour * 60 + clockState.minute).filter { it in '0'..'9' }
+                        showClock = false
+                    })
+                } else {
+                    FinanceField(
+                        value = formatted,
+                        change = { digits = it.filter { c -> c in '0'..'9' }.take(4) },
+                        label = "Giờ (hh:mm)",
+                        modifier = Modifier.testTag("time-input"),
+                        placeholder = { Text("hh:mm") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        isError = digits.length == 4 && typed == null,
+                        supportingText = if (digits.length == 4 && typed == null) ({ Text("Nhập giờ hợp lệ từ 00:00 đến 23:59.") }) else null
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        FinanceSecondaryButton("Chọn đồng hồ", { showClock = true })
+                        FinanceSecondaryButton("Bây giờ", {
+                            digits = timeText(currentTimeMinutes()).filter { it in '0'..'9' }
+                        })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(enabled = selected != null, onClick = {
+                selected?.let(change)
+                dismiss()
+            }) { Text("Chọn giờ") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Hủy") } }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -308,10 +435,18 @@ private const val MillisPerDay = 86_400_000L
 private val DateInputFormat = DateTimeFormatter.ofPattern("dd/MM/uuuu").withResolverStyle(ResolverStyle.STRICT)
 
 @Composable
-private fun FieldSelector(label: String, value: String, icon: androidx.compose.ui.graphics.vector.ImageVector, open: () -> Unit) {
+private fun FieldSelector(
+    label: String,
+    value: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    open: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
-    Surface(onClick = open, modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp),
-        shape = RoundedCornerShape(17.dp), color = colors.surfaceVariant.copy(alpha = .64f),
+    val container = if (LocalFinanceDark.current) colors.surfaceContainerHigh else colors.surfaceContainerLow
+    val shape = RoundedCornerShape(LocalFinanceAppearance.current.corners.mediumDp.dp)
+    Surface(onClick = open, modifier = modifier.fillMaxWidth().heightIn(min = 58.dp),
+        shape = shape, color = container,
         border = BorderStroke(1.dp, colors.outlineVariant)) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 13.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

@@ -1,11 +1,16 @@
 package com.congdu28.quanlytaichinh
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.StringWriter
 import java.time.LocalDate
+import java.time.ZoneId
 
 class FinanceV20FeaturesTest {
     @Test fun privacyPreferencesMaskWalletAndSpendingIndependently() {
@@ -129,5 +134,75 @@ class FinanceV20FeaturesTest {
         assertEquals("Ăn uống", entry.category)
         assertEquals("Vietcombank: Cơm trưa", entry.note)
         assertEquals(20_000L, entry.day)
+        assertEquals(-1, entry.timeMinutes)
+    }
+
+    @Test fun timeFormattingAndParsingHandlesValidAndLegacyValues() {
+        assertEquals("00:05", timeText(5))
+        assertEquals("14:35", timeText(14 * 60 + 35))
+        assertEquals("", timeText(-1))
+        assertEquals("", timeText(1440))
+
+        val day = LocalDate.of(2026, 12, 10).toEpochDay()
+        assertEquals("14:35 · 10/12/2026", dateTimeText(day, 14 * 60 + 35))
+        assertEquals("10/12/2026", dateTimeText(day, -1))
+
+        assertEquals(0, parseTimeDigits("0000"))
+        assertEquals(23 * 60 + 59, parseTimeDigits("2359"))
+        assertNull(parseTimeDigits("2400"))
+        assertNull(parseTimeDigits("1260"))
+        assertNull(parseTimeDigits("123"))
+        assertNull(parseTimeDigits("12ab"))
+    }
+
+    @Test fun backupPreservesTimeMinutesRejectsInvalidAndCsvIncludesTimeColumn() {
+        val wallet = Wallet(1, "Tiền mặt", 500_000)
+        val day = LocalDate.of(2026, 12, 10).toEpochDay()
+        val morning = Entry(1, EntryType.EXPENSE, 35_000, wallet.id, category = "Ăn uống", note = "Phở", day = day, timeMinutes = 7 * 60 + 15)
+        val afternoon = Entry(2, EntryType.EXPENSE, 50_000, wallet.id, category = "Đi lại", note = "Xăng", day = day, timeMinutes = 16 * 60 + 40)
+        val snapshot = FinanceSnapshot(Ledger(listOf(wallet), listOf(afternoon, morning)))
+
+        val encoded = FinanceBackup.encode(snapshot)
+        assertEquals(snapshot, FinanceBackup.decode(encoded))
+
+        // Legacy backup without timeMinutes field defaults to -1
+        val legacyJson = JSONObject(encoded).apply {
+            getJSONArray("entries").getJSONObject(0).remove("timeMinutes")
+        }.toString()
+        val decodedLegacy = FinanceBackup.decode(legacyJson)
+        assertEquals(-1, decodedLegacy.ledger.entries.first { it.id == 2L }.timeMinutes)
+
+        // Invalid timeMinutes >= 1440 is rejected
+        val invalidTimeJson = JSONObject(encoded).apply {
+            getJSONArray("entries").getJSONObject(0).put("timeMinutes", 1440)
+        }.toString()
+        assertThrows(IllegalArgumentException::class.java) { FinanceBackup.decode(invalidTimeJson) }
+
+        // Non-object root throws IllegalArgumentException cleanly
+        assertThrows(IllegalArgumentException::class.java) { FinanceBackup.decode("[]") }
+
+        // CSV includes "Giờ" column and formats HH:mm
+        val csv = StringWriter()
+        snapshot.ledger.writeCsv(csv)
+        val lines = csv.toString().lines()
+        assertTrue(lines[0].contains("\"Ngày\",\"Giờ\",\"Loại\",\"Số tiền (VND)\""))
+        assertTrue(lines[1].contains("\"2026-12-10\",\"16:40\",\"Khoản chi\",\"50000\""))
+    }
+
+    @Test fun bankNotificationCapturesTimeAndStripsVietcombankBalanceWithoutColon() {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val ts = LocalDate.of(2026, 12, 10).atTime(14, 16).atZone(zone).toInstant().toEpochMilli()
+        val parsed = BankNotificationParser.parse(
+            packageName = "com.VCB",
+            title = "Biến động số dư",
+            body = "TK 0011xxxx +40,000 VND luc 10-12-2026 14:16:08. Số dư TK 12,345,000 VND. Ref: Chuyen tien",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(parsed)
+        assertEquals(14 * 60 + 16, parsed!!.timeMinutes)
+        assertEquals(EntryType.INCOME, parsed.type)
+        assertEquals(40_000L, parsed.amount)
+        assertFalse(parsed.note.contains("12,345,000"))
     }
 }

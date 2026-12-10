@@ -41,6 +41,7 @@ internal object FinanceBackup {
             JSONObject().put("id", it.id).put("type", it.type.name).put("amount", it.amount)
                 .put("walletId", it.walletId).put("targetId", it.targetId ?: JSONObject.NULL)
                 .put("category", it.category).put("note", it.note).put("day", it.day)
+                .put("timeMinutes", it.timeMinutes)
         }))
         .put("bills", JSONArray(data.bills.map {
             JSONObject().put("id", it.id).put("title", it.title).put("amount", it.amount)
@@ -69,7 +70,7 @@ internal object FinanceBackup {
     fun decode(source: String): FinanceSnapshot {
         require(source.length <= MAX_CHARS)
         val tokener = JSONTokener(source)
-        val root = tokener.nextValue() as JSONObject
+        val root = tokener.nextValue() as? JSONObject ?: throw IllegalArgumentException("root")
         val version = root.integer("version")
         require(tokener.nextClean() == '\u0000' && root.getString("format") == FORMAT && version in 1..VERSION.toLong())
         val wallets = root.objects("wallets") {
@@ -80,9 +81,10 @@ internal object FinanceBackup {
         val walletIds = wallets.map(Wallet::id).toSet()
         require(walletIds.size == wallets.size)
         val entries = root.objects("entries") {
+            val timeMinutes = if (has("timeMinutes") && !isNull("timeMinutes")) integer("timeMinutes").toInt() else -1
             Entry(integer("id"), EntryType.valueOf(getString("type")), integer("amount"), integer("walletId"),
-                optionalInteger("targetId"), getString("category"), getString("note"), integer("day")).also {
-                require(it.id > 0 && it.walletId in walletIds)
+                optionalInteger("targetId"), getString("category"), getString("note"), integer("day"), timeMinutes).also {
+                require(it.id > 0 && it.walletId in walletIds && it.timeMinutes in -1..1439)
                 if (it.type == EntryType.ADJUSTMENT) {
                     require(version >= 2 && it.amount in -MAX_AMOUNT..MAX_AMOUNT && it.amount != 0L && it.note.isNotBlank())
                 } else require(it.amount in 1..MAX_AMOUNT)
@@ -117,7 +119,10 @@ internal object FinanceBackup {
             }
         }
         require(budgets.distinctBy(CategoryBudget::category).size == budgets.size)
-        val ledger = Ledger(wallets.sortedBy(Wallet::id), entries.sortedWith(compareByDescending<Entry> { it.day }.thenByDescending { it.id }))
+        val ledger = Ledger(
+            wallets.sortedBy(Wallet::id),
+            entries.sortedWith(compareByDescending<Entry> { it.day }.thenByDescending { it.timeMinutes }.thenByDescending { it.id })
+        )
         require(ledger.wallets.none { it.archived && ledger.balances[it.id] != 0L })
         return FinanceSnapshot(ledger,
             bills.sortedWith(compareBy<Bill> { it.dueDay }.thenBy { it.id }), plan, budgets.sortedBy(CategoryBudget::category))
@@ -148,9 +153,9 @@ internal fun Ledger.writeCsv(writer: Writer) {
     }
 
     writer.write("\uFEFF")
-    row(listOf("Ngày", "Loại", "Số tiền (VND)", "Ví", "Ví nhận", "Danh mục", "Ghi chú"))
+    row(listOf("Ngày", "Giờ", "Loại", "Số tiền (VND)", "Ví", "Ví nhận", "Danh mục", "Ghi chú"))
     entries.forEach {
-        row(listOf(LocalDate.ofEpochDay(it.day).toString(), it.type.label, it.amount.toString(), walletNames[it.walletId].orEmpty(),
-            walletNames[it.targetId].orEmpty(), it.category, it.note), amountColumn = 2)
+        row(listOf(LocalDate.ofEpochDay(it.day).toString(), timeText(it.timeMinutes), it.type.label, it.amount.toString(),
+            walletNames[it.walletId].orEmpty(), walletNames[it.targetId].orEmpty(), it.category, it.note), amountColumn = 3)
     }
 }

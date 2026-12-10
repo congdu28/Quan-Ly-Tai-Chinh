@@ -17,7 +17,8 @@ data class PendingTransaction(
     val note: String,
     val day: Long,
     val createdAtMs: Long,
-    val dedupKey: String
+    val dedupKey: String,
+    val timeMinutes: Int = -1
 ) {
     fun toEntry(walletId: Long): Entry = Entry(
         type = type,
@@ -25,7 +26,8 @@ data class PendingTransaction(
         walletId = walletId,
         category = category,
         note = note,
-        day = day
+        day = day,
+        timeMinutes = timeMinutes
     )
 }
 
@@ -82,7 +84,7 @@ internal object BankNotificationParser {
         "mua hang", "rut tien", "ban da chuyen", "giao dich the", "da thanh toan", "debited"
     )
 
-    private val balanceSegment = Regex("(?iu)(?:so du|số dư|\\bsd\\b|balance)(?:\\s+(?:hien tai|hiện tại|tk|tài khoản|tai khoan|cuoi|cuối))?\\s*[:\\-]?\\s*[+-]?[0-9]{1,3}(?:[., ][0-9]{3})*(?:\\s*(?:vnd|vnđ|đồng|dong|đ|₫))?")
+    private val balanceSegment = Regex("(?iu)(?:so du|số dư|\\bsd\\b|balance)[^.\\n;]*[0-9][^.\\n;]*")
     private val signedAmountRegex = Regex("(?iu)([+-])\\s*([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,12})\\s*(?:vnd|vnđ|đồng|dong|đ|₫)?(?![\\p{L}0-9])")
     private val currencyAmountRegex = Regex("(?iu)([0-9]{1,3}(?:[.,][0-9]{3})+|[0-9]{4,12})\\s*(?:vnd|vnđ|đồng|dong|đ|₫)(?![\\p{L}])")
     private val noteMarkerRegex = Regex("(?iu)(?:noi dung|nội dung|nd|ref|mo ta|mô tả|tai|tại)\\s*[:\\-]?\\s*([^\\n]+)")
@@ -109,8 +111,9 @@ internal object BankNotificationParser {
         val foldedFull = foldVietnamese(full)
         if (ignoredTerms.any(foldedFull::contains)) return null
 
-        // Remove balance clauses ("SD: 12,500,000 VND") so we never mistake remaining balance for transaction amount.
-        val withoutBalance = balanceSegment.replace(full, " ")
+        // Strip balance clauses only from the notification body so titles like "Biến động số dư" remain intact.
+        val cleanedBody = balanceSegment.replace(cleanBody, " ")
+        val withoutBalance = listOf(cleanTitle, cleanedBody).filter { it.isNotEmpty() }.joinToString(" · ")
 
         val signedMatch = signedAmountRegex.find(withoutBalance)
         val currencyMatch = currencyAmountRegex.find(withoutBalance)
@@ -136,7 +139,9 @@ internal object BankNotificationParser {
                 categoryCatalog.categoriesFor(EntryType.INCOME).firstOrNull().orEmpty()
             }
         }
-        val day = Instant.ofEpochMilli(timestampMs).atZone(zone).toLocalDate().toEpochDay()
+        val zoned = Instant.ofEpochMilli(timestampMs).atZone(zone)
+        val day = zoned.toLocalDate().toEpochDay()
+        val timeMinutes = zoned.toLocalTime().let { it.hour * 60 + it.minute }
         val minuteBucket = timestampMs / 60_000L
         val dedupKey = "$packageName|${type.name}|$amount|$minuteBucket|${foldVietnamese(extractedNote).take(24)}"
 
@@ -149,7 +154,8 @@ internal object BankNotificationParser {
             note = extractedNote,
             day = day,
             createdAtMs = timestampMs,
-            dedupKey = dedupKey
+            dedupKey = dedupKey,
+            timeMinutes = timeMinutes
         )
     }
 
@@ -227,7 +233,8 @@ internal object PendingTransactionStore {
                             note = obj.optString("note", ""),
                             day = obj.optLong("day", LocalDate.now().toEpochDay()),
                             createdAtMs = obj.optLong("createdAtMs", 0L),
-                            dedupKey = obj.optString("dedupKey", id)
+                            dedupKey = obj.optString("dedupKey", id),
+                            timeMinutes = obj.optInt("timeMinutes", -1).takeIf { it in -1..1439 } ?: -1
                         )
                     )
                 }
@@ -267,6 +274,7 @@ internal object PendingTransactionStore {
                 .put("day", item.day)
                 .put("createdAtMs", item.createdAtMs)
                 .put("dedupKey", item.dedupKey)
+                .put("timeMinutes", item.timeMinutes)
         })
         preferences.edit().putString(KEY_QUEUE, array.toString()).apply()
     }

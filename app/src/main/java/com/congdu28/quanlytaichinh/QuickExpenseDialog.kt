@@ -15,7 +15,14 @@ import androidx.compose.ui.unit.dp
 import java.io.Serializable
 import java.time.LocalDate
 
-private data class EditableExpense(val amount: String, val note: String, val category: String, val day: Long, val walletId: Long?) : Serializable
+private data class EditableExpense(
+    val amount: String,
+    val note: String,
+    val category: String,
+    val day: Long,
+    val walletId: Long?,
+    val timeMinutes: Int = currentTimeMinutes()
+) : Serializable
 
 @Composable
 internal fun QuickExpenseDialog(
@@ -57,7 +64,10 @@ internal fun QuickExpenseDialog(
             issue = "Hãy nhập tên khoản chi và số tiền."
             return
         }
-        drafts = ArrayList(suggestions.items.map { EditableExpense(it.amount?.toString().orEmpty(), it.note, it.category, it.day, it.walletId) })
+        val nowMinutes = currentTimeMinutes()
+        drafts = ArrayList(suggestions.items.map {
+            EditableExpense(it.amount?.toString().orEmpty(), it.note, it.category, it.day, it.walletId, nowMinutes)
+        })
         issue = null
     }
 
@@ -117,6 +127,9 @@ internal fun QuickExpenseDialog(
                         DateField("Ngày giao dịch", draft.day, latest = LocalDate.now().toEpochDay()) { value ->
                             edit(index) { it.copy(day = value) }
                         }
+                        TimeField("Giờ giao dịch", draft.timeMinutes) { value ->
+                            edit(index) { it.copy(timeMinutes = value) }
+                        }
                         if (drafts.size > 1) TextButton(enabled = !busy, onClick = {
                             drafts = ArrayList(drafts.filterIndexed { position, _ -> position != index })
                         }) { Text("Bỏ khoản này") }
@@ -128,7 +141,7 @@ internal fun QuickExpenseDialog(
             if (reviewing) Button(enabled = canSave && !busy, onClick = {
                 busy = true
                 save(drafts.map { Entry(type = EntryType.EXPENSE, amount = it.amount.toLong(),
-                    walletId = requireNotNull(it.walletId), category = it.category, note = it.note.trim(), day = it.day) }) { busy = false }
+                    walletId = requireNotNull(it.walletId), category = it.category, note = it.note.trim(), day = it.day, timeMinutes = it.timeMinutes) }) { busy = false }
             }) { Text(if (drafts.size == 1) "Lưu khoản chi" else "Lưu ${drafts.size} khoản chi") }
             else Button(enabled = effectiveInput.isNotBlank(), onClick = ::generate) { Text("Xem bản nháp") }
         },
