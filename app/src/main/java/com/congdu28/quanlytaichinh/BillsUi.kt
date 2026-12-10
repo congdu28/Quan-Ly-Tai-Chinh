@@ -36,7 +36,7 @@ internal fun BillCard(bill: Bill, entry: Entry?, currentDate: LocalDate, canPay:
     val today = currentDate.toEpochDay()
     val colors = MaterialTheme.colorScheme
     val detail = when {
-        entry != null -> "Đã trả ${dateText(entry.day)} · Kỳ ${dateText(bill.dueDay)}"
+        entry != null -> "Đã trả ${dateTimeText(entry.day, entry.effectiveTimeMinutes())} · Kỳ ${dateText(bill.dueDay)}"
         bill.dueDay < today -> "Quá hạn từ ${dateText(bill.dueDay)}"
         bill.dueDay == today -> "Đến hạn hôm nay"
         else -> "Đến hạn ${dateText(bill.dueDay)}"

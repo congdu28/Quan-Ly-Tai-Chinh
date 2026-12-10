@@ -116,7 +116,7 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
     var note by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableStateOf(seed?.note ?: qr?.note ?: receipt?.note.orEmpty()) }
     var day by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableLongStateOf(seed?.day ?: receipt?.day ?: LocalDate.now().toEpochDay()) }
     var timeMinutes by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
-        mutableIntStateOf(seed?.timeMinutes?.takeIf { it in 0..1439 } ?: currentTimeMinutes())
+        mutableIntStateOf(seed?.effectiveTimeMinutes()?.takeIf { it in 0..1439 } ?: currentTimeMinutes())
     }
     var busy by remember { mutableStateOf(false) }
     val targets = wallets.filter { it.id != walletId }

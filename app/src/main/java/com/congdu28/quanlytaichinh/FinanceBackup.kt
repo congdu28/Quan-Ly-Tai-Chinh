@@ -155,7 +155,7 @@ internal fun Ledger.writeCsv(writer: Writer) {
     writer.write("\uFEFF")
     row(listOf("Ngày", "Giờ", "Loại", "Số tiền (VND)", "Ví", "Ví nhận", "Danh mục", "Ghi chú"))
     entries.forEach {
-        row(listOf(LocalDate.ofEpochDay(it.day).toString(), timeText(it.timeMinutes), it.type.label, it.amount.toString(),
+        row(listOf(LocalDate.ofEpochDay(it.day).toString(), timeText(it.effectiveTimeMinutes()), it.type.label, it.amount.toString(),
             walletNames[it.walletId].orEmpty(), walletNames[it.targetId].orEmpty(), it.category, it.note), amountColumn = 3)
     }
 }

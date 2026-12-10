@@ -204,5 +204,108 @@ class FinanceV20FeaturesTest {
         assertEquals(EntryType.INCOME, parsed.type)
         assertEquals(40_000L, parsed.amount)
         assertFalse(parsed.note.contains("12,345,000"))
+
+        val delayedTs = LocalDate.of(2026, 12, 10).atTime(15, 45).atZone(zone).toInstant().toEpochMilli()
+        val delayedParsed = BankNotificationParser.parse(
+            packageName = "com.VCB",
+            title = "Biến động số dư",
+            body = "TK 0011xxxx +40,000 VND luc 10-12-2026 14:16:08. Số dư TK 12,345,000 VND.",
+            timestampMs = delayedTs,
+            zone = zone
+        )
+        assertNotNull(delayedParsed)
+        assertEquals(14 * 60 + 16, delayedParsed!!.timeMinutes)
+    }
+
+    @Test fun extractsEmbeddedTransactionTimesAndFallsBackCleanly() {
+        val wallet = Wallet(1, "Ví 1", 0)
+        val day = LocalDate.of(2026, 12, 10).toEpochDay()
+
+        assertEquals(14 * 60 + 16, extractTimeMinutesFromText("Vietcombank: lúc 10-12-2026 14:16:08. Ref"))
+        assertEquals(14 * 60 + 15, extractTimeMinutesFromText("Vietcombank: với lời chúc (.). Thời gian 10/12/2026 14:15:30"))
+        assertEquals(18 * 60 + 52, extractTimeMinutesFromText("Vietcombank: lúc 09-12-2026 18:52:5"))
+        assertNull(extractTimeMinutesFromText("bun bo Hue"))
+
+        val legacyVcbEntry = Entry(
+            id = 10,
+            type = EntryType.INCOME,
+            amount = 40_000L,
+            walletId = wallet.id,
+            note = "Vietcombank: lúc 10-12-2026 14:14:37",
+            day = day,
+            timeMinutes = -1
+        )
+        assertEquals(14 * 60 + 14, legacyVcbEntry.effectiveTimeMinutes())
+
+        val editedVcbEntry = legacyVcbEntry.copy(timeMinutes = 9 * 60 + 5)
+        assertEquals(9 * 60 + 5, editedVcbEntry.effectiveTimeMinutes())
+    }
+
+    @Test fun inAppUpdatePromptBannerAndReleaseNotesWorkCorrectly() {
+        val update14 = AppUpdate(
+            versionName = "2.3",
+            versionCode = 14,
+            apk = ReleaseAsset("https://example.com/app.apk", 72_931_291L, "a".repeat(64)),
+            notes = "\uFEFF## Điểm mới\n- **Giờ giao dịch:** Hiện đầy đủ HH:mm\n- Giao diện cập nhật mới"
+        )
+        val available = UpdateStatus.Available(update14)
+        val downloading = UpdateStatus.Downloading(update14, 45)
+        val ready = UpdateStatus.Ready(update14, java.io.File("dummy.apk"))
+
+        assertEquals(update14, shouldShowUpdatePrompt(available, dismissedPromptCode = 0))
+        assertEquals(update14, shouldShowUpdatePrompt(ready, dismissedPromptCode = 13))
+        assertNull(shouldShowUpdatePrompt(available, dismissedPromptCode = 14))
+        assertNull(shouldShowUpdatePrompt(downloading, dismissedPromptCode = 0))
+        assertNull(shouldShowUpdatePrompt(UpdateStatus.Current, dismissedPromptCode = 0))
+
+        val update15 = update14.copy(versionName = "2.4", versionCode = 15)
+        assertEquals(update15, shouldShowUpdatePrompt(UpdateStatus.Available(update15), dismissedPromptCode = 14))
+
+        assertTrue(shouldShowUpdateBanner(available, dismissedBannerCode = 0))
+        assertFalse(shouldShowUpdateBanner(available, dismissedBannerCode = 14))
+        assertTrue(shouldShowUpdateBanner(downloading, dismissedBannerCode = 14))
+        assertTrue(shouldShowUpdateBanner(ready, dismissedBannerCode = 14))
+
+        assertTrue(hasPendingAppUpdate(available))
+        assertTrue(hasPendingAppUpdate(ready))
+        assertFalse(hasPendingAppUpdate(downloading))
+        assertFalse(hasPendingAppUpdate(UpdateStatus.Current))
+
+        assertEquals(
+            listOf("Giờ giao dịch: Hiện đầy đủ HH:mm", "Giao diện cập nhật mới"),
+            formatReleaseNotesPreview(update14.notes)
+        )
+        assertEquals("69.6 MB", formatApkSizeMb(72_931_291L))
+        assertEquals("< 1 MB", formatApkSizeMb(512_000L))
+
+        val metaJson = "{\"versionName\":\"2.3\",\"versionCode\":14}\n"
+        val metaHash = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(metaJson.toByteArray())
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+        val base = "https://github.com/congdu28/Quan-Ly-Tai-Chinh/releases/download/v2.3"
+        val releaseJson = JSONObject()
+            .put("tag_name", "v2.3")
+            .put("body", "\uFEFF## Điểm mới\n- Cập nhật mới")
+            .put(
+                "assets",
+                org.json.JSONArray()
+                    .put(
+                        JSONObject()
+                            .put("name", "update.json")
+                            .put("browser_download_url", "$base/update.json")
+                            .put("size", metaJson.toByteArray().size)
+                            .put("digest", "sha256:$metaHash")
+                    )
+                    .put(
+                        JSONObject()
+                            .put("name", "Quan-Ly-Tai-Chinh-v2.3.apk")
+                            .put("browser_download_url", "$base/Quan-Ly-Tai-Chinh-v2.3.apk")
+                            .put("size", 72_931_291L)
+                            .put("digest", "sha256:${"b".repeat(64)}")
+                    )
+            )
+        val parsed = readGitHubUpdate(releaseJson, currentCode = 13) { metaJson }
+        assertNotNull(parsed)
+        assertEquals("## Điểm mới\n- Cập nhật mới", parsed!!.notes)
     }
 }

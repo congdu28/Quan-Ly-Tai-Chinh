@@ -28,7 +28,7 @@ private val releaseTag = Regex("v[0-9]+(?:\\.[0-9]+){1,2}")
 private val assetDigest = Regex("sha256:[0-9a-f]{64}")
 private val trustedHosts = setOf("api.github.com", "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
 
-internal data class AppUpdate(val versionName: String, val versionCode: Int, val apk: ReleaseAsset)
+internal data class AppUpdate(val versionName: String, val versionCode: Int, val apk: ReleaseAsset, val notes: String = "")
 internal data class ReleaseAsset(val url: String, val size: Long, val sha256: String)
 internal class InvalidUpdate : IOException()
 
@@ -56,7 +56,8 @@ internal fun readGitHubUpdate(release: JSONObject, currentCode: Int, readText: (
     if (name != tag.removePrefix("v") || code <= 0) throw InvalidUpdate()
     if (code <= currentCode) return null
     val apk = findAsset("Quan-Ly-Tai-Chinh-$tag.apk", MAX_APK_BYTES) ?: throw InvalidUpdate()
-    return AppUpdate(name, code, apk)
+    val notes = release.optString("body").removePrefix("\uFEFF").trim()
+    return AppUpdate(name, code, apk, notes)
 }
 
 internal suspend fun latestGitHubUpdate(): AppUpdate? = withContext(Dispatchers.IO) {

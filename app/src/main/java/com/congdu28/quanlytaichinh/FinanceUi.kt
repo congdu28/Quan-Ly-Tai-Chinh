@@ -63,6 +63,33 @@ fun parseTimeDigits(digits: String): Int? {
     return if (hour in 0..23 && minute in 0..59) hour * 60 + minute else null
 }
 
+private val dateThenTimeRegex = Regex("(?<!\\d)\\d{1,4}[-/]\\d{1,2}[-/]\\d{2,4}\\s+([01]?\\d|2[0-3]):([0-5]\\d)(?::\\d{1,2})?(?!\\d)")
+private val timeThenDateRegex = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?::\\d{1,2})?\\s+\\d{1,4}[-/]\\d{1,2}[-/]\\d{2,4}(?!\\d)")
+private val labeledTimeRegex = Regex("(?iu)(?:lúc|luc|thời\\s*gian|thoi\\s*gian|vào|vao)\\s+([01]?\\d|2[0-3]):([0-5]\\d)(?::\\d{1,2})?(?!\\d)")
+private val clockWithSecondsRegex = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d):\\d{1,2}(?!\\d)")
+private val standaloneClockRegex = Regex("(?<!\\d)([01]?\\d|2[0-3]):([0-5]\\d)(?!\\d)")
+
+fun extractTimeMinutesFromText(text: String): Int? {
+    if (text.isBlank()) return null
+    val regexes = listOf(
+        dateThenTimeRegex,
+        timeThenDateRegex,
+        labeledTimeRegex,
+        clockWithSecondsRegex,
+        standaloneClockRegex
+    )
+    for (regex in regexes) {
+        val match = regex.find(text) ?: continue
+        val hour = match.groupValues[1].toIntOrNull() ?: continue
+        val minute = match.groupValues[2].toIntOrNull() ?: continue
+        if (hour in 0..23 && minute in 0..59) return hour * 60 + minute
+    }
+    return null
+}
+
+internal fun Entry.effectiveTimeMinutes(): Int =
+    timeMinutes.takeIf { it in 0..1439 } ?: extractTimeMinutesFromText(note) ?: -1
+
 private enum class Page { HOME, HISTORY, WALLETS, BILLS, SETTINGS }
 
 @Composable
@@ -125,6 +152,13 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     }
     val qrImport by model.vietQrImport.collectAsStateWithLifecycle()
     val receiptImport by model.receiptImport.collectAsStateWithLifecycle()
+    val updateStatus by updates.status.collectAsStateWithLifecycle()
+    val dismissedPromptCode by updates.dismissedPromptCode.collectAsStateWithLifecycle()
+    val dismissedBannerCode by updates.dismissedBannerCode.collectAsStateWithLifecycle()
+    var manualUpdateSheet by rememberSaveable { mutableStateOf(false) }
+    val hasUpdate = hasPendingAppUpdate(updateStatus)
+    val showUpdateBanner = shouldShowUpdateBanner(updateStatus, dismissedBannerCode)
+    val autoPromptUpdate = shouldShowUpdatePrompt(updateStatus, dismissedPromptCode)
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -154,7 +188,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         if (openUpdates) {
             closeEntry()
             page = Page.SETTINGS
-            listState.scrollToItem(0)
+            listState.scrollToItem(9)
             consumeOpenUpdates()
         }
     }
@@ -230,7 +264,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onBackground,
             snackbarHost = { SnackbarHost(snackbar) },
-            bottomBar = { FloatingNavigation(page, ::open) }
+            bottomBar = { FloatingNavigation(page, hasUpdate, ::open) }
         ) { insets ->
             val direction = androidx.compose.ui.platform.LocalLayoutDirection.current
             Box(Modifier.fillMaxSize().padding(start = insets.calculateStartPadding(direction),
@@ -245,6 +279,17 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                     when (page) {
                         Page.HOME -> {
                             item { Heading("Tổng quan", "Tháng ${today.monthValue} · ${today.year}", Icons.Default.DateRange) }
+                            if (showUpdateBanner) {
+                                item {
+                                    InAppUpdateBanner(
+                                        status = updateStatus,
+                                        onDownload = updates::download,
+                                        onInstall = installUpdate,
+                                        onDetails = { manualUpdateSheet = true },
+                                        onDismiss = { versionCode -> updates.dismissInAppBanner(versionCode) }
+                                    )
+                                }
+                            }
                             item {
                                 Overview(ledger, plan, bills, today, privacy.hideWalletBalances,
                                     toggleHide = { model.setHideWalletBalances(!privacy.hideWalletBalances) }) { dialog = "plan" }
@@ -420,6 +465,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                             item { SettingsSectionLabel("Ứng dụng") }
                             item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
+                            item { AboutAppCard() }
                         }
                     }
                 }
@@ -437,6 +483,17 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             } },
             confirmButton = { Button(enabled = !dataFileState.busy, onClick = model::confirmRestore) { Text("Thay thế và khôi phục") } },
             dismissButton = { TextButton(enabled = !dataFileState.busy, onClick = model::dismissRestore) { Text("Hủy") } }
+        )
+    }
+    if (manualUpdateSheet || (autoPromptUpdate != null && dialog == null && dataFileState.pendingRestore == null)) {
+        InAppUpdateSheet(
+            status = updateStatus,
+            onDownload = updates::download,
+            onInstall = installUpdate,
+            onDismiss = { code ->
+                updates.dismissInAppPrompt(code)
+                manualUpdateSheet = false
+            }
         )
     }
     val dismiss = { dialog = null }
@@ -715,7 +772,7 @@ private fun HistoryFilterBar(filter: HistoryFilter, wallets: List<Wallet>, open:
 }
 
 @Composable
-private fun FloatingNavigation(page: Page, navigate: (Page) -> Unit) {
+private fun FloatingNavigation(page: Page, hasUpdate: Boolean, navigate: (Page) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalFinanceDark.current
     val tabs = listOf(Page.HOME to "Tổng quan", Page.HISTORY to "Lịch sử", Page.WALLETS to "Ví", Page.SETTINGS to "Cài đặt")
@@ -738,7 +795,18 @@ private fun FloatingNavigation(page: Page, navigate: (Page) -> Unit) {
                             Page.HOME, Page.BILLS -> Icon(Icons.Default.Home, null, Modifier.size(20.dp), tint = tone)
                             Page.HISTORY -> Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(20.dp), tint = tone)
                             Page.WALLETS -> Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(20.dp), tint = tone)
-                            Page.SETTINGS -> Icon(Icons.Default.Settings, null, Modifier.size(20.dp), tint = tone)
+                            Page.SETTINGS -> Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Settings, null, Modifier.size(20.dp), tint = tone)
+                                if (hasUpdate) {
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.TopEnd)
+                                            .offset(x = 3.dp, y = (-2).dp)
+                                            .size(7.dp)
+                                            .background(colors.error, CircleShape)
+                                    )
+                                }
+                            }
                         }
                         Text(label, style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center, color = tone,
                             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
@@ -987,6 +1055,7 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
     }
     val title = entry.note.ifEmpty { entry.category.ifEmpty { entry.type.label } }
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
+    val timeAndDate = dateTimeText(entry.day, entry.effectiveTimeMinutes())
     FinanceCard {
         Row(Modifier.fillMaxWidth().clickable(
             onClickLabel = if (entry.type == EntryType.ADJUSTMENT) "Xem điều chỉnh" else "Sửa giao dịch", onClick = edit
@@ -997,18 +1066,44 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
                 if (LocalDensity.current.fontScale > 1.3f) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
                     Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, maxLines = 1, softWrap = false)
-                } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                    Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End,
-                        maxLines = 1, softWrap = false)
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        timeAndDate,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
+                        Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End,
+                            maxLines = 1, softWrap = false)
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            detail,
+                            Modifier.weight(1f, fill = false),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            " · $timeAndDate",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
-                Text(
-                    "$detail · ${dateTimeText(entry.day, entry.timeMinutes)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

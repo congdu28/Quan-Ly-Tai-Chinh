@@ -1,5 +1,6 @@
 package com.congdu28.quanlytaichinh
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,16 +9,21 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -511,6 +517,153 @@ internal fun FinanceDataSettingsCard(
                     Text("Đang xử lý tệp…", style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun AboutAppCard() {
+    val colors = MaterialTheme.colorScheme
+    val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
+    val pad = if (compact) 12.dp else 16.dp
+    val corners = LocalFinanceAppearance.current.corners
+
+    FinanceCard {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(pad),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.primaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_wallet_outline),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onPrimaryContainer
+                    )
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsTitleRow("Quản lý tài chính", "v${BuildConfig.VERSION_NAME}", badgeActive = true)
+                    Text(
+                        "Theo dõi thu chi cá nhân nhanh gọn, riêng tư và hoạt động hoàn toàn trên thiết bị.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(corners.smallDp.dp),
+                color = colors.surfaceContainerLow,
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.6f))
+            ) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                        Text(
+                            "Tác giả",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.onSurfaceVariant
+                        )
+                        Text(
+                            "CD",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.primary
+                        )
+                    }
+                    StatusBadge("Offline · Riêng tư", active = false)
+                }
+            }
+
+            HorizontalDivider(color = colors.outlineVariant.copy(alpha = 0.65f))
+
+            Text(
+                "Tính năng chính",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.primary
+            )
+
+            Column(verticalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 10.dp)) {
+                AboutFeatureRow(
+                    icon = Icons.Default.Add,
+                    title = "Ghi thu chi đa dạng & có giờ",
+                    detail = "Ghi tay kèm ngày giờ HH:mm, nói hoặc gõ tiếng Việt, quét VietQR và đọc ảnh hóa đơn."
+                )
+                AboutFeatureRow(
+                    icon = Icons.Default.Notifications,
+                    title = "Tự động đọc thông báo ngân hàng",
+                    detail = "Bắt biến động số dư ngân hàng / ví điện tử, duyệt nhanh hoặc tự động lưu vào Ví chính."
+                )
+                AboutFeatureRow(
+                    icon = Icons.Default.DateRange,
+                    title = "Đa ví, hóa đơn & thống kê",
+                    detail = "Quản lý nhiều ví, đặt Ví chính mặc định, nhắc hóa đơn định kỳ và xem thống kê tuần · tháng · năm."
+                )
+                AboutFeatureRow(
+                    icon = Icons.Default.Star,
+                    title = "Kế hoạch chi tiêu & giao diện",
+                    detail = "Tính hạn mức chi đến kỳ lương, đặt ngân sách danh mục và tùy biến giao diện Sáng / Tối."
+                )
+                AboutFeatureRow(
+                    icon = Icons.Default.Lock,
+                    title = "Bảo mật & sao lưu dữ liệu",
+                    detail = "Khóa app bằng sinh trắc học hoặc mật khẩu, ẩn số dư/thu chi độc lập, sao lưu JSON và xuất CSV."
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AboutFeatureRow(icon: ImageVector, title: String, detail: String) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Box(
+            Modifier
+                .padding(top = 2.dp)
+                .size(30.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(colors.secondaryContainer),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(icon, null, Modifier.size(16.dp), tint = colors.onSecondaryContainer)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface
+            )
+            Text(
+                detail,
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant
+            )
         }
     }
 }

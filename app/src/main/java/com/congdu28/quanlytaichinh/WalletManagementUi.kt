@@ -188,7 +188,7 @@ internal fun AdjustmentDetailsSheet(entry: Entry, wallet: Wallet?, dismiss: () -
         DialogFields {
             Text(wallet?.let(::walletLabel).orEmpty(), style = MaterialTheme.typography.titleMedium)
             Text(if (entry.amount > 0) "Tăng ${money(entry.amount)}" else "Giảm ${money(-entry.amount)}")
-            Text(dateTimeText(entry.day, entry.timeMinutes))
+            Text(dateTimeText(entry.day, entry.effectiveTimeMinutes()))
             Text(entry.note)
         }
     }, confirmButton = {}, dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } })

@@ -19,13 +19,14 @@ import androidx.room.Upsert
 import androidx.room.migration.Migration
 import androidx.room.withTransaction
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import kotlinx.coroutines.Job
 
 enum class EntryType(val label: String, val categories: List<String>) {
     EXPENSE("Khoản chi", listOf("Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Khác")),
@@ -80,6 +81,8 @@ interface FinanceDao {
     suspend fun walletBalance(id: Long): Long?
     @Query("SELECT * FROM Entry ORDER BY day DESC, timeMinutes DESC, id DESC") suspend fun entries(): List<Entry>
     @Query("SELECT * FROM Entry WHERE id = :id") suspend fun entry(id: Long): Entry?
+    @Query("SELECT * FROM Entry WHERE timeMinutes = -1") suspend fun entriesMissingTime(): List<Entry>
+    @Query("UPDATE Entry SET timeMinutes = :timeMinutes WHERE id = :id") suspend fun updateEntryTime(id: Long, timeMinutes: Int): Int
     @Query("SELECT * FROM Bill ORDER BY dueDay, id") suspend fun bills(): List<Bill>
     @Query("SELECT * FROM Bill WHERE id = :id") suspend fun bill(id: Long): Bill?
     @Query("SELECT * FROM Bill WHERE paidEntryId = :entryId") suspend fun billForEntry(entryId: Long): Bill?
@@ -149,6 +152,16 @@ abstract class FinanceDatabase : RoomDatabase() {
                 .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
         }
     }
+}
+
+internal suspend fun FinanceDatabase.backfillLegacyEntryTimes(): Int = withTransaction {
+    val dao = finance()
+    var updated = 0
+    for (entry in dao.entriesMissingTime()) {
+        val recovered = extractTimeMinutesFromText(entry.note) ?: continue
+        if (dao.updateEntryTime(entry.id, recovered) > 0) updated++
+    }
+    updated
 }
 
 data class BalancePlan(val payday: Long? = null, val reserve: Long = 0)
@@ -246,6 +259,9 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
 
     init {
         preferences.registerOnSharedPreferenceChangeListener(preferenceListener)
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { database.backfillLegacyEntryTimes() }
+        }
     }
 
     override fun onCleared() {
@@ -359,6 +375,7 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     internal fun restoreFinance(backup: FinanceSnapshot, complete: (Boolean) -> Unit) =
         mutateBills(complete) {
             database.replaceFinance(backup)
+            database.backfillLegacyEntryTimes()
             if (resolveDefaultWalletId(backup.ledger.wallets, defaultWalletId.value) == null) {
                 setDefaultWallet(null)
             }

@@ -141,7 +141,7 @@ internal object BankNotificationParser {
         }
         val zoned = Instant.ofEpochMilli(timestampMs).atZone(zone)
         val day = zoned.toLocalDate().toEpochDay()
-        val timeMinutes = zoned.toLocalTime().let { it.hour * 60 + it.minute }
+        val timeMinutes = extractTimeMinutesFromText(cleanBody) ?: zoned.toLocalTime().let { it.hour * 60 + it.minute }
         val minuteBucket = timestampMs / 60_000L
         val dedupKey = "$packageName|${type.name}|$amount|$minuteBucket|${foldVietnamese(extractedNote).take(24)}"
 
@@ -223,6 +223,15 @@ internal object PendingTransactionStore {
                     val amount = obj.optLong("amount", 0L)
                     if (amount !in 1..MAX_AMOUNT) continue
                     val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val note = obj.optString("note", "")
+                    val createdAtMs = obj.optLong("createdAtMs", 0L)
+                    val storedTime = obj.optInt("timeMinutes", -1).takeIf { it in 0..1439 }
+                    val resolvedTime = storedTime
+                        ?: extractTimeMinutesFromText(note)
+                        ?: createdAtMs.takeIf { it > 0L }?.let {
+                            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalTime().let { t -> t.hour * 60 + t.minute }
+                        }
+                        ?: -1
                     add(
                         PendingTransaction(
                             id = id,
@@ -230,11 +239,11 @@ internal object PendingTransactionStore {
                             type = type,
                             amount = amount,
                             category = obj.optString("category", ""),
-                            note = obj.optString("note", ""),
+                            note = note,
                             day = obj.optLong("day", LocalDate.now().toEpochDay()),
-                            createdAtMs = obj.optLong("createdAtMs", 0L),
+                            createdAtMs = createdAtMs,
                             dedupKey = obj.optString("dedupKey", id),
-                            timeMinutes = obj.optInt("timeMinutes", -1).takeIf { it in -1..1439 } ?: -1
+                            timeMinutes = resolvedTime
                         )
                     )
                 }
