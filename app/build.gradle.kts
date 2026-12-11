@@ -18,6 +18,20 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
+            ndk {
+                abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            }
+        }
+    }
+
     val releaseStore = providers.environmentVariable("APK_KEYSTORE_PATH").orNull
     if (releaseStore != null) {
         val releaseKey = signingConfigs.create("release") {
@@ -27,6 +41,20 @@ android {
             keyPassword = providers.environmentVariable("APK_KEY_PASSWORD").get()
         }
         buildTypes.getByName("release").signingConfig = releaseKey
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += setOf(
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/*.version",
+                "DebugProbesKt.bin"
+            )
+        }
     }
 
     buildFeatures {
