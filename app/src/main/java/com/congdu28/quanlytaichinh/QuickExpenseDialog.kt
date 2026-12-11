@@ -119,7 +119,13 @@ internal fun QuickExpenseDialog(
                             edit(index) { it.copy(walletId = wallet.id) }
                         }
                         FinanceField(draft.note, { value -> edit(index) { it.copy(note = value.take(100)) } }, "Ghi chú")
-                        AmountField(draft.amount, { value -> edit(index) { it.copy(amount = value) } }, "Số tiền")
+                        AmountField(
+                            draft.amount,
+                            { value -> edit(index) { it.copy(amount = value) } },
+                            "Số tiền",
+                            accentColor = entrySemanticColors(EntryType.EXPENSE).accent,
+                            prefixText = "−"
+                        )
                         if (draft.amount.isBlank()) Text("Hãy kiểm tra và nhập số tiền.", color = MaterialTheme.colorScheme.error)
                         Choice("Danh mục", draft.category, expenseCategories, { it }) { value ->
                             edit(index) { it.copy(category = value) }

@@ -24,6 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
 internal fun walletLabel(wallet: Wallet): String = if (wallet.archived) "${wallet.name} (đã cất)" else wallet.name
@@ -184,10 +185,15 @@ internal fun WalletAdjustmentSheet(
 
 @Composable
 internal fun AdjustmentDetailsSheet(entry: Entry, wallet: Wallet?, dismiss: () -> Unit) {
+    val tone = entrySemanticColors(EntryType.ADJUSTMENT, entry.amount)
     FinanceSheet(onDismissRequest = dismiss, title = { Text("Điều chỉnh số dư") }, text = {
         DialogFields {
             Text(wallet?.let(::walletLabel).orEmpty(), style = MaterialTheme.typography.titleMedium)
-            Text(if (entry.amount > 0) "Tăng ${money(entry.amount)}" else "Giảm ${money(-entry.amount)}")
+            Text(
+                if (entry.amount > 0) "Tăng ${money(entry.amount)}" else "Giảm ${money(-entry.amount)}",
+                color = tone.accent,
+                fontWeight = FontWeight.SemiBold
+            )
             Text(dateTimeText(entry.day, entry.effectiveTimeMinutes()))
             Text(entry.note)
         }

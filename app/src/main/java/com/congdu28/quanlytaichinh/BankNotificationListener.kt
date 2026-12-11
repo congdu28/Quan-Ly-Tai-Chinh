@@ -23,14 +23,24 @@ class BankNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null || sbn.packageName == packageName) return
+        if ((sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
         val prefs = applicationContext.getSharedPreferences("finance_settings", Context.MODE_PRIVATE)
         if (!PendingTransactionStore.isEnabled(prefs)) return
 
         val extras = sbn.notification?.extras ?: return
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()
         val bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString()
+        val textLines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)
+            ?.joinToString("\n") { it.toString().trim() }
+            ?.takeIf { it.isNotBlank() }
         val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()
-        val body = bigText?.takeIf { it.isNotBlank() } ?: text
+        val subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()
+        val body = bigText?.takeIf { it.isNotBlank() }
+            ?: textLines
+            ?: text?.takeIf { it.isNotBlank() }
+            ?: subText
         val catalog = CategoryCatalog.load(prefs)
 
         val parsed = BankNotificationParser.parse(
@@ -43,7 +53,7 @@ class BankNotificationListener : NotificationListenerService() {
 
         if (!PendingTransactionStore.markSeenIfNew(prefs, parsed.dedupKey)) return
 
-        if (!PendingTransactionStore.isAutoSaveEnabled(prefs)) {
+        if (!PendingTransactionStore.isAutoSaveEnabled(prefs) || !parsed.highConfidence) {
             PendingTransactionStore.enqueue(prefs, parsed)
             return
         }

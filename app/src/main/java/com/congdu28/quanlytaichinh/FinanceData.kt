@@ -434,6 +434,10 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         pendingTransactions.value = PendingTransactionStore.remove(preferences, id)
     }
 
+    fun togglePendingTransactionType(id: String) {
+        pendingTransactions.value = PendingTransactionStore.toggleType(preferences, id, categoryCatalog.value)
+    }
+
     fun refreshPendingTransactions() {
         pendingTransactions.value = PendingTransactionStore.load(preferences)
     }

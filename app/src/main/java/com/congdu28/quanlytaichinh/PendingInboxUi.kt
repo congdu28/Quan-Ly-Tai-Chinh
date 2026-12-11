@@ -1,6 +1,7 @@
 package com.congdu28.quanlytaichinh
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -11,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -25,11 +27,11 @@ internal fun PendingTransactionsCard(
     canQuickSave: Boolean,
     onQuickSave: (PendingTransaction) -> Unit,
     onEdit: (PendingTransaction) -> Unit,
-    onDismiss: (PendingTransaction) -> Unit
+    onDismiss: (PendingTransaction) -> Unit,
+    onToggleType: (PendingTransaction) -> Unit = {}
 ) {
     if (items.isEmpty()) return
     val colors = MaterialTheme.colorScheme
-    val dark = LocalFinanceDark.current
     val hidden = LocalPrivacy.current.hideSpendingAmounts
     val corners = LocalFinanceAppearance.current.corners
 
@@ -57,13 +59,11 @@ internal fun PendingTransactionsCard(
 
             items.take(4).forEach { item ->
                 val isIncome = item.type == EntryType.INCOME
-                val amountColor = if (isIncome) {
-                    if (dark) Color(0xFFB3F3D7) else Color(0xFF116049)
-                } else colors.onSurface
+                val tone = entrySemanticColors(item.type)
                 Surface(
                     shape = RoundedCornerShape(corners.smallDp.dp),
                     color = colors.surfaceContainerLow,
-                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f))
+                    border = BorderStroke(1.dp, tone.border.copy(alpha = 0.75f))
                 ) {
                     Column(
                         Modifier.fillMaxWidth().padding(11.dp),
@@ -74,17 +74,36 @@ internal fun PendingTransactionsCard(
                             verticalAlignment = Alignment.Top,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    StatusBadge(item.sourceApp, false)
+                                    Box(Modifier.align(Alignment.CenterVertically)) {
+                                        StatusBadge(item.sourceApp, false)
+                                    }
+                                    Box(
+                                        Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .clip(CircleShape)
+                                            .background(tone.container)
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            item.type.label,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = tone.content,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
                                     Text(
                                         listOfNotNull(
-                                            item.category.ifBlank { item.type.label },
+                                            item.category.takeIf { it.isNotBlank() },
                                             timeText(item.timeMinutes).takeIf { it.isNotEmpty() }
                                         ).joinToString(" · "),
+                                        Modifier.align(Alignment.CenterVertically),
                                         style = MaterialTheme.typography.labelMedium,
                                         color = colors.onSurfaceVariant
                                     )
@@ -96,11 +115,19 @@ internal fun PendingTransactionsCard(
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis
                                 )
+                                if (!item.highConfidence) {
+                                    Text(
+                                        "Hãy kiểm tra lại loại Thu / Chi trước khi lưu.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.error
+                                    )
+                                }
                             }
                             Text(
                                 (if (isIncome) "+" else "−") + displayMoney(item.amount, hidden),
                                 style = MaterialTheme.typography.titleMedium,
-                                color = amountColor
+                                fontWeight = FontWeight.Bold,
+                                color = tone.accent
                             )
                         }
                         FlowRow(
@@ -108,6 +135,9 @@ internal fun PendingTransactionsCard(
                             horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.End),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
+                            TextButton(onClick = { onToggleType(item) }) {
+                                Text(if (isIncome) "Đổi sang Chi" else "Đổi sang Thu", color = tone.accent)
+                            }
                             TextButton(onClick = { onDismiss(item) }) { Text("Bỏ qua") }
                             OutlinedButton(
                                 onClick = { onEdit(item) },
@@ -118,6 +148,10 @@ internal fun PendingTransactionsCard(
                                 enabled = canQuickSave,
                                 onClick = { onQuickSave(item) },
                                 shape = CircleShape,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = tone.accent,
+                                    contentColor = tone.onAccent
+                                ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) { Text("Lưu nhanh") }
                         }

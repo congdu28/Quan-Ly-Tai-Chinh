@@ -308,4 +308,119 @@ class FinanceV20FeaturesTest {
         assertNotNull(parsed)
         assertEquals("## Điểm mới\n- Cập nhật mới", parsed!!.notes)
     }
+
+    @Test fun bankNotificationParserHandlesComplexVietnameseBankFormatsAccurately() {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val ts = LocalDate.of(2026, 12, 10).atTime(14, 16).atZone(zone).toInstant().toEpochMilli()
+
+        // 1. Vietcombank delta wording containing "Số dư TK ... thay đổi -50,000 VND"
+        val vcbDeltaExpense = BankNotificationParser.parse(
+            packageName = "com.VCB",
+            title = "Biến động số dư",
+            body = "Số dư TK VCB 0011xxxx thay đổi -50,000 VND lúc 10-12-2026 14:16:08. Số dư 12,345,000 VND.",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(vcbDeltaExpense)
+        assertEquals(EntryType.EXPENSE, vcbDeltaExpense!!.type)
+        assertEquals(50_000L, vcbDeltaExpense.amount)
+        assertTrue(vcbDeltaExpense.highConfidence)
+
+        // 2. Vietcombank delta income
+        val vcbDeltaIncome = BankNotificationParser.parse(
+            packageName = "com.VCB",
+            title = "Biến động số dư",
+            body = "Số dư TK VCB 0011xxxx thay đổi +40,000 VND lúc 10-12-2026 14:16:08. Số dư 12,385,000 VND.",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(vcbDeltaIncome)
+        assertEquals(EntryType.INCOME, vcbDeltaIncome!!.type)
+        assertEquals(40_000L, vcbDeltaIncome.amount)
+        assertTrue(vcbDeltaIncome.highConfidence)
+
+        // 3. Incoming transfer whose user memo mentions expense words & date contains "-2026"
+        val incomingWithExpenseMemo = BankNotificationParser.parse(
+            packageName = "com.vnpay.bidv",
+            title = "Thông báo giao dịch",
+            body = "Bạn vừa nhận được 150.000đ từ NGUYEN A lúc 10-12-2026. Nội dung: chuyen tien thanh toan mua hang",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(incomingWithExpenseMemo)
+        assertEquals(EntryType.INCOME, incomingWithExpenseMemo!!.type)
+        assertEquals(150_000L, incomingWithExpenseMemo.amount)
+        assertTrue(incomingWithExpenseMemo.highConfidence)
+
+        // 4. Outgoing transfer
+        val outgoingTransfer = BankNotificationParser.parse(
+            packageName = "vn.com.techcombank.bb.app",
+            title = "Chuyển tiền",
+            body = "Chuyển tiền thành công 200.000đ đến NGUYEN B lúc 10-12-2026",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(outgoingTransfer)
+        assertEquals(EntryType.EXPENSE, outgoingTransfer!!.type)
+        assertEquals(200_000L, outgoingTransfer.amount)
+
+        // 5. MB Bank pipe-delimited format
+        val mbIncome = BankNotificationParser.parse(
+            packageName = "com.mbmobile",
+            title = "Biến động số dư",
+            body = "TK 09xxxx|GD: +200,000VND 10/12/26 14:20 |SD: 5,000,000VND|ND: Luong",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(mbIncome)
+        assertEquals(EntryType.INCOME, mbIncome!!.type)
+        assertEquals(200_000L, mbIncome.amount)
+        assertTrue(mbIncome.note.contains("Luong"))
+
+        // 6. Failed payment notification must be ignored
+        val failedPayment = BankNotificationParser.parse(
+            packageName = "com.mservice.momotransfer",
+            title = "Thanh toán",
+            body = "Thanh toán không thành công 120.000đ tại Cửa hàng A",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNull(failedPayment)
+
+        // 7. Decimal .00 must not multiply amount by 100
+        val decimalNotification = BankNotificationParser.parse(
+            packageName = "mobile.acb.com.vn",
+            title = "ACB",
+            body = "TK 123456 -1,250,000.00 VND. Balance: 9,000,000.00 VND",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(decimalNotification)
+        assertEquals(EntryType.EXPENSE, decimalNotification!!.type)
+        assertEquals(1_250_000L, decimalNotification.amount)
+
+        // 8. Account number with hyphen & date must not be parsed as negative amount
+        val hyphenAccountIncome = BankNotificationParser.parse(
+            packageName = "com.tpb.mb",
+            title = "Biến động",
+            body = "GD 10-12-2026 TK 1903-202688 bạn vừa nhận được 300,000 VND",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(hyphenAccountIncome)
+        assertEquals(EntryType.INCOME, hyphenAccountIncome!!.type)
+        assertEquals(300_000L, hyphenAccountIncome.amount)
+
+        // 9. Promo term inside user memo on real debit must NOT drop the transaction
+        val memoWithVoucherWord = BankNotificationParser.parse(
+            packageName = "com.VCB",
+            title = "Biến động số dư",
+            body = "TK 0011xxxx -50,000 VND. SD: 5,000,000 VND. ND: mua voucher cafe",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(memoWithVoucherWord)
+        assertEquals(EntryType.EXPENSE, memoWithVoucherWord!!.type)
+        assertEquals(50_000L, memoWithVoucherWord.amount)
+    }
 }

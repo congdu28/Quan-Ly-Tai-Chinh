@@ -321,6 +321,9 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                         onDismiss = { pending ->
                                             model.dismissPendingTransaction(pending.id)
                                             scope.launch { snackbar.showSnackbar("Đã bỏ qua thông báo") }
+                                        },
+                                        onToggleType = { pending ->
+                                            model.togglePendingTransactionType(pending.id)
                                         }
                                     )
                                 }
@@ -973,20 +976,18 @@ private fun MonthlyTotals(ledger: Ledger, today: LocalDate, hideSpending: Boolea
 
 @Composable
 private fun TotalTile(label: String, amount: Long, income: Boolean, modifier: Modifier = Modifier) {
-    val dark = LocalFinanceDark.current
-    val background = if (income) (if (dark) Color(0xFF25483F) else Color(0xFFE2F5EB)) else (if (dark) Color(0xFF503339) else Color(0xFFFFEDEA))
-    val highlight = if (income) (if (dark) Color(0xFFB3F3D7) else Color(0xFF116049)) else (if (dark) Color(0xFFFFC0B8) else Color(0xFF923E35))
+    val tone = entrySemanticColors(if (income) EntryType.INCOME else EntryType.EXPENSE)
     FinanceCard(modifier) {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(25.dp).background(background, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
-                    Icon(if (income) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(17.dp), highlight)
+                Box(Modifier.size(25.dp).background(tone.container, RoundedCornerShape(8.dp)), contentAlignment = Alignment.Center) {
+                    Icon(if (income) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null, Modifier.size(17.dp), tone.content)
                 }
                 Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Text(displayMoney(amount, LocalPrivacy.current.hideSpendingAmounts), style = MaterialTheme.typography.titleMedium, color = highlight,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(displayMoney(amount, LocalPrivacy.current.hideSpendingAmounts), style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold, color = tone.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -1039,14 +1040,12 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
     }
     val hidden = LocalPrivacy.current.hideSpendingAmounts
     val formattedAmount = if (hidden) "•••••• ₫" else signed + money(kotlin.math.abs(entry.amount))
-    val detail = when (entry.type) {
+    val walletPart = when (entry.type) {
         EntryType.TRANSFER -> "$source → $target"
-        else -> "${entry.type.label} · $source"
+        else -> source
     }
     val colors = MaterialTheme.colorScheme
-    val dark = LocalFinanceDark.current
-    val positive = if (dark) Color(0xFFB3F3D7) else Color(0xFF116049)
-    val amountTint = if (entry.type == EntryType.INCOME) positive else colors.onSurface
+    val tone = entrySemanticColors(entry.type, entry.amount)
     val symbol = when (entry.type) {
         EntryType.INCOME -> Icons.Default.KeyboardArrowUp
         EntryType.EXPENSE -> Icons.Default.KeyboardArrowDown
@@ -1061,15 +1060,23 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
             onClickLabel = if (entry.type == EntryType.ADJUSTMENT) "Xem điều chỉnh" else "Sửa giao dịch", onClick = edit
         ).padding(if (compact) 9.dp else 13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            FinanceSymbol(symbol, colors.secondaryContainer, colors.onSecondaryContainer)
+            FinanceSymbol(symbol, tone.container, tone.content)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (LocalDensity.current.fontScale > 1.3f) {
                     Text(title, style = MaterialTheme.typography.titleMedium)
-                    Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, maxLines = 1, softWrap = false)
                     Text(
-                        detail,
+                        formattedAmount,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = tone.accent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        "${entry.type.label}${if (walletPart.isNotEmpty()) " · $walletPart" else ""}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
+                        color = tone.content,
+                        fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1083,18 +1090,35 @@ private fun EntryRow(entry: Entry, wallets: List<Wallet>, edit: () -> Unit) {
                 } else {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                         Text(title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(formattedAmount, style = MaterialTheme.typography.titleMedium, color = amountTint, textAlign = TextAlign.End,
-                            maxLines = 1, softWrap = false)
+                        Text(
+                            formattedAmount,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = tone.accent,
+                            textAlign = TextAlign.End,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            detail,
-                            Modifier.weight(1f, fill = false),
+                            entry.type.label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = colors.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            color = tone.content,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = false
                         )
+                        if (walletPart.isNotEmpty()) {
+                            Text(
+                                " · $walletPart",
+                                Modifier.weight(1f, fill = false),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             " · $timeAndDate",
                             style = MaterialTheme.typography.labelMedium,

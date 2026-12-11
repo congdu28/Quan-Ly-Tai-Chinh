@@ -315,6 +315,42 @@ internal val LocalFinanceHero = staticCompositionLocalOf {
 }
 internal val LocalPrivacy = staticCompositionLocalOf { PrivacyPreferences() }
 
+internal data class EntrySemanticColors(
+    val container: Color,
+    val content: Color,
+    val accent: Color,
+    val onAccent: Color,
+    val border: Color
+)
+
+@Composable
+internal fun entrySemanticColors(type: EntryType, amount: Long = 1L): EntrySemanticColors {
+    val dark = LocalFinanceDark.current
+    return when {
+        type == EntryType.INCOME || (type == EntryType.ADJUSTMENT && amount > 0L) -> EntrySemanticColors(
+            container = if (dark) Color(0xFF1D4538) else Color(0xFFDCF5E8),
+            content = if (dark) Color(0xFF8EF0C6) else Color(0xFF0E6B4D),
+            accent = if (dark) Color(0xFF6FE3B3) else Color(0xFF107A57),
+            onAccent = if (dark) Color(0xFF0A241B) else Color.White,
+            border = if (dark) Color(0xFF2E6E58) else Color(0xFFA7DFC5)
+        )
+        type == EntryType.EXPENSE || (type == EntryType.ADJUSTMENT && amount < 0L) -> EntrySemanticColors(
+            container = if (dark) Color(0xFF52282E) else Color(0xFFFFE6E3),
+            content = if (dark) Color(0xFFFFB4AC) else Color(0xFFB3261E),
+            accent = if (dark) Color(0xFFFF9B91) else Color(0xFFC62E26),
+            onAccent = if (dark) Color(0xFF331015) else Color.White,
+            border = if (dark) Color(0xFF803D47) else Color(0xFFF5BDB7)
+        )
+        else -> EntrySemanticColors(
+            container = if (dark) Color(0xFF213B54) else Color(0xFFE1F0FE),
+            content = if (dark) Color(0xFF9ACBFF) else Color(0xFF155E9E),
+            accent = if (dark) Color(0xFF7EBDFC) else Color(0xFF1A6BB5),
+            onAccent = if (dark) Color(0xFF0C2238) else Color.White,
+            border = if (dark) Color(0xFF345B82) else Color(0xFFB6D8FA)
+        )
+    }
+}
+
 @Composable
 fun FinanceTheme(
     appearance: AppearancePreferences = AppearancePreferences(),

@@ -1,6 +1,7 @@
 package com.congdu28.quanlytaichinh
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -10,15 +11,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
@@ -124,6 +128,7 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
     val amount = amountText.toLongOrNull()
     val transfer = type == EntryType.TRANSFER
     val valid = amount != null && amount in 1..MAX_AMOUNT && wallets.any { it.id == walletId } && (!transfer || activeTarget != null)
+    val typeTone = entrySemanticColors(type)
     FinanceSheet(onDismissRequest = { if (!busy) dismiss() }, allowDismiss = !busy,
         title = { Text(when {
             qr != null -> "Kiểm tra khoản chi từ VietQR"
@@ -153,7 +158,18 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                         category = categoryCatalog.categoriesFor(it).firstOrNull().orEmpty()
                     }
                 }
-                AmountField(amountText, { amountText = it }, "Số tiền", Modifier.testTag("entry-amount"))
+                AmountField(
+                    amountText,
+                    { amountText = it },
+                    "Số tiền",
+                    Modifier.testTag("entry-amount"),
+                    accentColor = typeTone.accent,
+                    prefixText = when (type) {
+                        EntryType.EXPENSE -> "−"
+                        EntryType.INCOME -> "+"
+                        else -> null
+                    }
+                )
                 if (type == EntryType.EXPENSE) inputOptions?.invoke()
                 if (transfer) Text("Số tiền chuyển chỉ làm thay đổi số dư của hai ví.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Choice(if (transfer) "Ví chuyển đi" else "Ví", wallets.find { it.id == walletId }, wallets, ::walletLabel) { walletId = it.id }
@@ -175,11 +191,18 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
             }
         },
         confirmButton = {
-            Button(enabled = valid && !busy && !reading, onClick = {
-                busy = true
-                save(Entry(entry?.id ?: 0, type, requireNotNull(amount), requireNotNull(walletId),
-                    if (transfer) activeTarget?.id else null, category, note.trim(), day, timeMinutes)) { busy = false }
-            }) { Text("Lưu giao dịch") }
+            Button(
+                enabled = valid && !busy && !reading,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = typeTone.accent,
+                    contentColor = typeTone.onAccent
+                ),
+                onClick = {
+                    busy = true
+                    save(Entry(entry?.id ?: 0, type, requireNotNull(amount), requireNotNull(walletId),
+                        if (transfer) activeTarget?.id else null, category, note.trim(), day, timeMinutes)) { busy = false }
+                }
+            ) { Text("Lưu giao dịch") }
         },
         dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text(if (qr == null && receipt == null) "Hủy" else "Quay lại") } })
 }
@@ -191,35 +214,83 @@ internal fun DialogFields(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun AmountField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
-    FinanceField(value, { input ->
-        if (input.all { it in '0'..'9' } && input.length <= 12) change(input)
-    }, label, modifier, suffix = { Text("₫", style = MaterialTheme.typography.titleLarge) },
-        placeholder = { Text("0", style = MaterialTheme.typography.titleLarge) }, textStyle = MaterialTheme.typography.titleLarge,
+internal fun AmountField(
+    value: String,
+    change: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    accentColor: Color? = null,
+    prefixText: String? = null
+) {
+    val valueStyle = if (accentColor != null) {
+        MaterialTheme.typography.titleLarge.copy(color = accentColor, fontWeight = FontWeight.Bold)
+    } else MaterialTheme.typography.titleLarge
+    FinanceField(
+        value,
+        { input ->
+            if (input.all { it in '0'..'9' } && input.length <= 12) change(input)
+        },
+        label,
+        modifier,
+        prefix = prefixText?.let { text ->
+            { Text(text, style = valueStyle) }
+        },
+        suffix = {
+            Text("₫", style = if (accentColor != null) valueStyle else MaterialTheme.typography.titleLarge)
+        },
+        placeholder = { Text("0", style = MaterialTheme.typography.titleLarge) },
+        textStyle = valueStyle,
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-        supportingText = if (value.isNotEmpty()) ({ Text(money(value.toLongOrNull() ?: 0)) }) else null)
+        supportingText = if (value.isNotEmpty()) ({
+            Text(money(value.toLongOrNull() ?: 0), color = accentColor ?: Color.Unspecified)
+        }) else null,
+        focusedBorderColor = accentColor
+    )
 }
 
 @Composable
-internal fun FinanceField(value: String, change: (String) -> Unit, label: String, modifier: Modifier = Modifier,
-                          placeholder: (@Composable () -> Unit)? = null, suffix: (@Composable () -> Unit)? = null,
-                          supportingText: (@Composable () -> Unit)? = null, minLines: Int = 1,
-                          textStyle: TextStyle = MaterialTheme.typography.bodyLarge, keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
-                          isError: Boolean = false) {
+internal fun FinanceField(
+    value: String,
+    change: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: (@Composable () -> Unit)? = null,
+    prefix: (@Composable () -> Unit)? = null,
+    suffix: (@Composable () -> Unit)? = null,
+    supportingText: (@Composable () -> Unit)? = null,
+    minLines: Int = 1,
+    textStyle: TextStyle = MaterialTheme.typography.bodyLarge,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    isError: Boolean = false,
+    focusedBorderColor: Color? = null
+) {
     val colors = MaterialTheme.colorScheme
     val dark = LocalFinanceDark.current
     val container = if (dark) colors.surfaceContainerHigh else colors.surfaceContainerLow
     val radius = LocalFinanceAppearance.current.corners.mediumDp.dp
-    OutlinedTextField(value, change, modifier.fillMaxWidth(), label = { Text(label) }, placeholder = placeholder,
-        suffix = suffix, supportingText = supportingText, minLines = minLines, singleLine = minLines == 1,
-        textStyle = textStyle, keyboardOptions = keyboardOptions, isError = isError, shape = RoundedCornerShape(radius),
+    OutlinedTextField(
+        value,
+        change,
+        modifier.fillMaxWidth(),
+        label = { Text(label) },
+        placeholder = placeholder,
+        prefix = prefix,
+        suffix = suffix,
+        supportingText = supportingText,
+        minLines = minLines,
+        singleLine = minLines == 1,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        isError = isError,
+        shape = RoundedCornerShape(radius),
         colors = OutlinedTextFieldDefaults.colors(
             focusedContainerColor = container,
             unfocusedContainerColor = container,
             errorContainerColor = colors.errorContainer.copy(alpha = if (dark) 0.35f else 0.45f),
-            focusedBorderColor = colors.primary,
+            focusedBorderColor = focusedBorderColor ?: colors.primary,
             unfocusedBorderColor = colors.outlineVariant
-        ))
+        )
+    )
 }
 
 @Composable
@@ -237,7 +308,7 @@ private fun EntryTypeSelector(current: EntryType, enabled: Boolean, select: (Ent
             if (largeFont) {
                 Column(Modifier.fillMaxWidth().padding(4.dp).selectableGroup(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     options.forEach { (type, label) ->
-                        EntryTypePill(label, current == type, enabled, Modifier.fillMaxWidth()) { select(type) }
+                        EntryTypePill(type, label, current == type, enabled, Modifier.fillMaxWidth()) { select(type) }
                     }
                 }
             } else {
@@ -247,7 +318,7 @@ private fun EntryTypeSelector(current: EntryType, enabled: Boolean, select: (Ent
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     options.forEach { (type, label) ->
-                        EntryTypePill(label, current == type, enabled, Modifier.weight(1f)) { select(type) }
+                        EntryTypePill(type, label, current == type, enabled, Modifier.weight(1f)) { select(type) }
                     }
                 }
             }
@@ -256,19 +327,42 @@ private fun EntryTypeSelector(current: EntryType, enabled: Boolean, select: (Ent
 }
 
 @Composable
-private fun EntryTypePill(label: String, selected: Boolean, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun EntryTypePill(
+    entryType: EntryType,
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
     val colors = MaterialTheme.colorScheme
+    val tone = entrySemanticColors(entryType)
+    val icon = when (entryType) {
+        EntryType.INCOME -> Icons.Default.KeyboardArrowUp
+        EntryType.EXPENSE -> Icons.Default.KeyboardArrowDown
+        else -> Icons.AutoMirrored.Filled.KeyboardArrowRight
+    }
     Surface(
         modifier = modifier.heightIn(min = 44.dp).clip(CircleShape)
             .selectable(selected, enabled = enabled, role = Role.Tab, onClick = onClick),
         shape = CircleShape,
-        color = if (selected) colors.primaryContainer else androidx.compose.ui.graphics.Color.Transparent
+        color = if (selected) tone.container else Color.Transparent,
+        border = if (selected) BorderStroke(1.dp, tone.border) else null
     ) {
-        Box(Modifier.padding(horizontal = 8.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (selected) {
+                Icon(icon, null, Modifier.size(16.dp), tint = tone.content)
+            } else {
+                Box(Modifier.size(7.dp).background(tone.accent.copy(alpha = 0.75f), CircleShape))
+            }
             Text(
                 label,
                 style = MaterialTheme.typography.labelLarge,
-                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                color = if (selected) tone.content else colors.onSurfaceVariant,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
                 softWrap = false,
