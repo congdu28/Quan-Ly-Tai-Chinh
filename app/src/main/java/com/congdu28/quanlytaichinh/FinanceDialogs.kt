@@ -94,13 +94,16 @@ fun PlanDialog(plan: BalancePlan, dismiss: () -> Unit, save: (BalancePlan, () ->
 
 @Composable
 internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Unit,
-                         qr: VietQr? = null, receipt: ReceiptDraft? = null, inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
+                         qr: VietQr? = null, receipt: ReceiptDraft? = null,
+                         receiptTimeMinutes: Int = -1, receiptType: EntryType? = null,
+                         inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
                          billPayment: Boolean = false, defaultWalletId: Long? = null,
                          categoryCatalog: CategoryCatalog = CategoryCatalog(),
                          prefill: Entry? = null,
                          save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
     val seed = entry ?: prefill
-    var type by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableStateOf(seed?.type ?: EntryType.EXPENSE) }
+    val initialType = seed?.type ?: receiptType ?: EntryType.EXPENSE
+    var type by rememberSaveable(entry?.id, prefill?.note, prefill?.amount, receiptType) { mutableStateOf(initialType) }
     var amountText by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
         mutableStateOf((seed?.amount ?: qr?.amount ?: receipt?.amount)?.toString().orEmpty())
     }
@@ -110,17 +113,21 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
     }
     var targetId by rememberSaveable(entry?.id) { mutableStateOf(entry?.targetId) }
     val activeCategories = remember(categoryCatalog, type) { categoryCatalog.categoriesFor(type) }
-    var category by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
+    var category by rememberSaveable(entry?.id, prefill?.note, prefill?.amount, initialType) {
         mutableStateOf(
             seed?.category?.takeIf { it.isNotBlank() }
-                ?: (qr?.note ?: receipt?.note)?.let { categoryCatalog.suggestCategory(it, EntryType.EXPENSE) }
-                ?: categoryCatalog.categoriesFor(EntryType.EXPENSE).first()
+                ?: (qr?.note ?: receipt?.note)?.let { categoryCatalog.suggestCategory(it, initialType) }
+                ?: categoryCatalog.categoriesFor(initialType).firstOrNull().orEmpty()
         )
     }
     var note by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableStateOf(seed?.note ?: qr?.note ?: receipt?.note.orEmpty()) }
     var day by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) { mutableLongStateOf(seed?.day ?: receipt?.day ?: LocalDate.now().toEpochDay()) }
-    var timeMinutes by rememberSaveable(entry?.id, prefill?.note, prefill?.amount) {
-        mutableIntStateOf(seed?.effectiveTimeMinutes()?.takeIf { it in 0..1439 } ?: currentTimeMinutes())
+    var timeMinutes by rememberSaveable(entry?.id, prefill?.note, prefill?.amount, receiptTimeMinutes) {
+        mutableIntStateOf(
+            seed?.effectiveTimeMinutes()?.takeIf { it in 0..1439 }
+                ?: receiptTimeMinutes.takeIf { it in 0..1439 }
+                ?: currentTimeMinutes()
+        )
     }
     var busy by remember { mutableStateOf(false) }
     val targets = wallets.filter { it.id != walletId }

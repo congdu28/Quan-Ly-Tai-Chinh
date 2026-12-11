@@ -42,16 +42,22 @@ class BankNotificationListener : NotificationListenerService() {
             ?: text?.takeIf { it.isNotBlank() }
             ?: subText
         val catalog = CategoryCatalog.load(prefs)
+        val balanceKey = BankNotificationParser.balanceKey(sbn.packageName, title, body)
+        val previousBalance = balanceKey?.let { PendingTransactionStore.lastBalance(prefs, it) }
 
         val parsed = BankNotificationParser.parse(
             packageName = sbn.packageName,
             title = title,
             body = body,
             timestampMs = sbn.postTime,
-            categoryCatalog = catalog
+            categoryCatalog = catalog,
+            previousBalance = previousBalance
         ) ?: return
 
         if (!PendingTransactionStore.markSeenIfNew(prefs, parsed.dedupKey)) return
+        if (parsed.remainingBalance != null && parsed.accountKey != null) {
+            PendingTransactionStore.saveLastBalance(prefs, parsed.accountKey, parsed.remainingBalance)
+        }
 
         if (!PendingTransactionStore.isAutoSaveEnabled(prefs) || !parsed.highConfidence) {
             PendingTransactionStore.enqueue(prefs, parsed)

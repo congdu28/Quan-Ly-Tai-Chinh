@@ -449,7 +449,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                     pendingCount = pendingTransactions.size,
                                     onToggle = model::setAutoCaptureEnabled,
                                     onToggleAutoSave = model::setAutoCaptureAutoSave,
-                                    onOpenAccessSettings = openNotificationAccess
+                                    onOpenAccessSettings = openNotificationAccess,
+                                    onViewSupportedBanks = { dialog = "supportedBanks" }
                                 )
                             }
                             item { SettingsSectionLabel("Tài chính & Dữ liệu") }
@@ -649,6 +650,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                         dismissButton = { TextButton(onClick = model::clearReceipt) { Text("Quay lại") } },
                         confirmButton = { Button(onClick = { model.clearReceipt(); pickReceipt() }) { Text("Chọn ảnh khác") } })
                     is ReceiptImport.Ready -> EntryDialog(activeWallets, null, model::clearReceipt, receipt = receipt.draft,
+                        receiptTimeMinutes = receipt.timeMinutes, receiptType = receipt.suggestedType,
                         defaultWalletId = activeDefaultWalletId, categoryCatalog = categoryCatalog,
                         save = { value, release ->
                             model.save(value) { ok ->
@@ -696,6 +698,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                 }
             }
         }
+        "supportedBanks" -> SupportedBanksSheet(dismiss)
         "delete" -> ledger.entries.find { it.id == selectedId }?.let { entry ->
             FinanceSheet(onDismissRequest = { dialog = "entry" }, title = { Text("Xóa giao dịch này?") },
                 text = { Text(if (paidBills.any { it.paidEntryId == entry.id }) "Số dư sẽ được cập nhật và hóa đơn liên quan sẽ trở lại trạng thái chờ thanh toán."

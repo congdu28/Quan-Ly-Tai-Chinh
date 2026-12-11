@@ -423,4 +423,241 @@ class FinanceV20FeaturesTest {
         assertEquals(EntryType.EXPENSE, memoWithVoucherWord!!.type)
         assertEquals(50_000L, memoWithVoucherWord.amount)
     }
+
+    @Test fun expandedBankCatalogAndSmsBankingCaptureWorkSafely() {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val ts = LocalDate.of(2026, 12, 11).atTime(10, 30).atZone(zone).toInstant().toEpochMilli()
+
+        assertTrue(BankNotificationParser.supportedCount() >= 45)
+        assertEquals("VPBank", BankNotificationParser.sourceLabel("com.vpb.neo"))
+        assertEquals("Agribank", BankNotificationParser.sourceLabel("com.vnpay.agribankplus"))
+        assertEquals("LPBank", BankNotificationParser.sourceLabel("com.lpbank.mobile"))
+        assertEquals("OCB", BankNotificationParser.sourceLabel("com.ocb.omni"))
+        assertEquals("MSB", BankNotificationParser.sourceLabel("msb.com.mbank"))
+        assertEquals("Shinhan Bank", BankNotificationParser.sourceLabel("com.shinhan.vn.sol"))
+        assertEquals("Woori Bank", BankNotificationParser.sourceLabel("vn.com.woori.smart"))
+        assertEquals("UOB TMRW", BankNotificationParser.sourceLabel("com.uob.uobtmrwvn"))
+        assertEquals("VNPT Money", BankNotificationParser.sourceLabel("com.vnpt.vnptpay"))
+        assertEquals("TNEX", BankNotificationParser.sourceLabel("vn.tnex.consumer"))
+
+        val vcbSms = BankNotificationParser.parse(
+            packageName = "com.google.android.apps.messaging",
+            title = "Vietcombank",
+            body = "Số dư TK VCB 0011xxxx thay đổi -120,000 VND lúc 11-12-2026 10:30:00. Số dư 8,000,000 VND.",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(vcbSms)
+        assertEquals("Vietcombank (SMS)", vcbSms!!.sourceApp)
+        assertEquals(EntryType.EXPENSE, vcbSms.type)
+        assertEquals(120_000L, vcbSms.amount)
+
+        val lpbSms = BankNotificationParser.parse(
+            packageName = "com.samsung.android.messaging",
+            title = "LPBank",
+            body = "TK 0123xxxx +500,000 VND. ND: Thanh toan hoa don",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(lpbSms)
+        assertEquals("LPBank (SMS)", lpbSms!!.sourceApp)
+        assertEquals(EntryType.INCOME, lpbSms.type)
+        assertEquals(500_000L, lpbSms.amount)
+
+        val personalSms = BankNotificationParser.parse(
+            packageName = "com.google.android.apps.messaging",
+            title = "Anh Minh",
+            body = "Chuyển trả -50,000 VND nha",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNull(personalSms)
+    }
+
+    @Test fun multiBankDirectionIntelligenceAndBalanceDeltaWorkAccurately() {
+        val zone = ZoneId.of("Asia/Ho_Chi_Minh")
+        val ts = LocalDate.of(2026, 12, 11).atTime(15, 10).atZone(zone).toInstant().toEpochMilli()
+
+        // 1. Unicode minus (\u2212)
+        val unicodeMinus = BankNotificationParser.parse(
+            packageName = "com.vcb",
+            title = "Biến động số dư",
+            body = "TK 0011xxxx −75,000 VND. Số dư: 4,000,000 VND",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(unicodeMinus)
+        assertEquals(EntryType.EXPENSE, unicodeMinus!!.type)
+        assertEquals(75_000L, unicodeMinus.amount)
+
+        // 2. Vietnamese accounting terms "Ghi có" / "Ghi nợ"
+        val creditEntry = BankNotificationParser.parse(
+            packageName = "com.vietinbank.ipay",
+            title = "VietinBank iPay",
+            body = "TK 1080xxxx Ghi có 3.200.000 VND lúc 15:10. Nội dung: Thanh toan hop dong",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(creditEntry)
+        assertEquals(EntryType.INCOME, creditEntry!!.type)
+        assertEquals(3_200_000L, creditEntry.amount)
+        assertTrue(creditEntry.highConfidence)
+
+        val debitEntry = BankNotificationParser.parse(
+            packageName = "com.sacombank",
+            title = "Sacombank Pay",
+            body = "TK 0600xxxx Ghi nợ 450,000 VND. Số dư: 1,500,000 VND",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(debitEntry)
+        assertEquals(EntryType.EXPENSE, debitEntry!!.type)
+        assertEquals(450_000L, debitEntry.amount)
+
+        // 3. Foreign bank English + prefix currency
+        val hsbcDebit = BankNotificationParser.parse(
+            packageName = "com.hsbc.mobile.vn",
+            title = "HSBC Alert",
+            body = "Your account has been debited VND 180,000 at STARBUCKS COFFEE",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(hsbcDebit)
+        assertEquals(EntryType.EXPENSE, hsbcDebit!!.type)
+        assertEquals(180_000L, hsbcDebit.amount)
+
+        val uobCredit = BankNotificationParser.parse(
+            packageName = "com.uob.uobtmrwvn",
+            title = "UOB TMRW",
+            body = "Your account has been credited with VND 2,500,000",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(uobCredit)
+        assertEquals(EntryType.INCOME, uobCredit!!.type)
+        assertEquals(2_500_000L, uobCredit.amount)
+
+        // 4. Mobile top-up with "thành công" must be EXPENSE, never INCOME
+        val mobileTopUp = BankNotificationParser.parse(
+            packageName = "com.mservice.momotransfer",
+            title = "MoMo",
+            body = "Nạp tiền điện thoại thành công 100.000đ cho số 090xxxx",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(mobileTopUp)
+        assertEquals(EntryType.EXPENSE, mobileTopUp!!.type)
+        assertEquals(100_000L, mobileTopUp.amount)
+
+        // 5. Mathematical Balance-Delta cross-check resolves completely neutral wording
+        val ambiguousIn = BankNotificationParser.parse(
+            packageName = "com.vcb",
+            title = "Thông báo giao dịch",
+            body = "TB GD TK 00112233: 500,000 VND. Số dư: 12,845,000 VND",
+            timestampMs = ts,
+            zone = zone,
+            previousBalance = 12_345_000L
+        )
+        assertNotNull(ambiguousIn)
+        assertEquals(EntryType.INCOME, ambiguousIn!!.type)
+        assertEquals(500_000L, ambiguousIn.amount)
+        assertEquals(12_845_000L, ambiguousIn.remainingBalance)
+        assertTrue(ambiguousIn.highConfidence)
+
+        val ambiguousOut = BankNotificationParser.parse(
+            packageName = "com.vcb",
+            title = "Thông báo giao dịch",
+            body = "TB GD TK 00112233: 500,000 VND. Số dư: 11,845,000 VND",
+            timestampMs = ts,
+            zone = zone,
+            previousBalance = 12_345_000L
+        )
+        assertNotNull(ambiguousOut)
+        assertEquals(EntryType.EXPENSE, ambiguousOut!!.type)
+        assertEquals(500_000L, ambiguousOut.amount)
+        assertTrue(ambiguousOut.highConfidence)
+
+        // 6. Prepositional grammar cues
+        val fromSender = BankNotificationParser.parse(
+            packageName = "com.tpb.mb",
+            title = "TPBank",
+            body = "TK 0123xxxx: 40.000đ từ NGUYEN VAN A",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(fromSender)
+        assertEquals(EntryType.INCOME, fromSender!!.type)
+        assertEquals(40_000L, fromSender.amount)
+
+        val atMerchant = BankNotificationParser.parse(
+            packageName = "com.vib.myvib",
+            title = "MyVIB",
+            body = "Thẻ xxxx: 45.000đ tại HIGHLANDS",
+            timestampMs = ts,
+            zone = zone
+        )
+        assertNotNull(atMerchant)
+        assertEquals(EntryType.EXPENSE, atMerchant!!.type)
+        assertEquals(45_000L, atMerchant.amount)
+    }
+
+    @Test fun upgradedReceiptScannerHandles2DRowsAndBankScreenshots() {
+        val today = LocalDate.of(2026, 12, 11)
+
+        // 1. 2D OCR column layout: labels on left, amounts on right (at identical Y)
+        val merged2D = reconstructOcrRows(
+            listOf(
+                PositionedOcrLine("Tạm tính", 10, 100, 120, 125),
+                PositionedOcrLine("65,000 đ", 300, 102, 420, 127),
+                PositionedOcrLine("Khách phải trả", 10, 150, 180, 175),
+                PositionedOcrLine("70,000 đ", 300, 148, 420, 174),
+                PositionedOcrLine("Tiền khách đưa", 10, 200, 180, 225),
+                PositionedOcrLine("100,000 đ", 300, 199, 420, 224),
+                PositionedOcrLine("Tiền thừa", 10, 250, 140, 275),
+                PositionedOcrLine("30,000 đ", 300, 249, 420, 274)
+            )
+        )
+        val parsed2D = parseReceiptDetailed(merged2D, today)
+        assertEquals(70_000L, parsed2D.draft.amount)
+
+        // 2. Bank transfer screenshot without "Tổng thanh toán" label + multi-line note + short year
+        val bankTransferShot = """
+            Chuyển tiền thành công
+            150,000 VND
+            10/12/26 14:20
+            Người thụ hưởng: NGUYEN VAN A
+            Nội dung:
+            Tiền ăn trưa
+        """.trimIndent()
+        val parsedBank = parseReceiptDetailed(bankTransferShot, today)
+        assertEquals(150_000L, parsedBank.draft.amount)
+        assertEquals(LocalDate.of(2026, 12, 10).toEpochDay(), parsedBank.draft.day)
+        assertEquals(14 * 60 + 20, parsedBank.timeMinutes)
+        assertEquals("Tiền ăn trưa", parsedBank.draft.note)
+        assertEquals(EntryType.EXPENSE, parsedBank.suggestedType)
+
+        // 3. Store header merchant fallback + "Grand Total" + 2-digit year
+        val paperReceipt = """
+            HIGHLANDS COFFEE
+            Hóa đơn bán hàng
+            Ngày: 11/12/26 09:15
+            Trà sen vàng   55,000 đ
+            Grand Total: 55,000 VND
+        """.trimIndent()
+        val parsedPaper = parseReceiptDetailed(paperReceipt, today)
+        assertEquals(55_000L, parsedPaper.draft.amount)
+        assertEquals(LocalDate.of(2026, 12, 11).toEpochDay(), parsedPaper.draft.day)
+        assertEquals(9 * 60 + 15, parsedPaper.timeMinutes)
+        assertEquals("HIGHLANDS COFFEE", parsedPaper.draft.note)
+
+        // 4. Incoming transfer screenshot sets suggestedType = INCOME
+        val incomingShot = """
+            Nhận tiền thành công
+            +250,000 VND
+            11/12/2026 16:05
+        """.trimIndent()
+        val parsedIncoming = parseReceiptDetailed(incomingShot, today)
+        assertEquals(250_000L, parsedIncoming.draft.amount)
+        assertEquals(EntryType.INCOME, parsedIncoming.suggestedType)
+    }
 }

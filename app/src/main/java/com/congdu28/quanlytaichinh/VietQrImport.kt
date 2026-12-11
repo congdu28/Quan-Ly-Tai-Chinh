@@ -24,7 +24,20 @@ internal suspend fun scanVietQr(context: Context, photo: Uri): VietQrImport {
     val scanner = BarcodeScanning.getClient(options)
     return try {
         val image = withContext(Dispatchers.IO) { InputImage.fromFilePath(context, photo) }
-        val codes = scanner.process(image).await().mapNotNull(Barcode::getRawValue).map(String::trim).distinct()
+        var codes = scanner.process(image).await().mapNotNull(Barcode::getRawValue).map(String::trim).distinct()
+        if (codes.isEmpty()) {
+            val bitmap = withContext(Dispatchers.IO) { decodeScaledBitmap(context, photo, maxSide = 1600) }
+            if (bitmap != null) {
+                try {
+                    codes = scanner.process(InputImage.fromBitmap(bitmap, 0)).await()
+                        .mapNotNull(Barcode::getRawValue)
+                        .map(String::trim)
+                        .distinct()
+                } finally {
+                    bitmap.recycle()
+                }
+            }
+        }
         val payments = codes.mapNotNull(::parseVietQr)
         when {
             payments.size > 1 -> VietQrImport.Issue("Ảnh có nhiều mã VietQR. Hãy cắt ảnh để chỉ còn mã bạn muốn nhập.")

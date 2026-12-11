@@ -179,12 +179,14 @@ internal fun AutoCaptureSettingsCard(
     pendingCount: Int,
     onToggle: (Boolean) -> Unit,
     onToggleAutoSave: (Boolean) -> Unit,
-    onOpenAccessSettings: () -> Unit
+    onOpenAccessSettings: () -> Unit,
+    onViewSupportedBanks: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
     val active = enabled && accessGranted
+    val supportedCount = BankNotificationParser.supportedCount()
     FinanceCard {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -205,7 +207,7 @@ internal fun AutoCaptureSettingsCard(
                         badgeActive = active
                     )
                     Text(
-                        "Tự nhận diện biến động số dư VCB, TCB, MB, BIDV, MoMo, ZaloPay… để ghi nhận giao dịch.",
+                        "Hỗ trợ hơn $supportedCount ngân hàng trong/ngoài nước, ngân hàng số, ví điện tử và SMS Banking.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.onSurfaceVariant
                     )
@@ -282,6 +284,11 @@ internal fun AutoCaptureSettingsCard(
                         onOpenAccessSettings,
                         Modifier.testTag("open-notification-access")
                     )
+                    Box(Modifier.align(Alignment.CenterVertically)) {
+                        TextButton(onClick = onViewSupportedBanks) {
+                            Text("Danh sách hỗ trợ ($supportedCount+)")
+                        }
+                    }
                     if (pendingCount > 0) {
                         Box(Modifier.align(Alignment.CenterVertically)) {
                             StatusBadge("$pendingCount chờ duyệt", true)
@@ -291,4 +298,56 @@ internal fun AutoCaptureSettingsCard(
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SupportedBanksSheet(dismiss: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val corners = LocalFinanceAppearance.current.corners
+    val groups = BankNotificationParser.supportedGroups()
+    FinanceSheet(
+        onDismissRequest = dismiss,
+        title = { Text("Ngân hàng & ví được hỗ trợ") },
+        text = {
+            DialogFields {
+                Text(
+                    "Hỗ trợ tự đọc biến động số dư từ hơn ${BankNotificationParser.supportedCount()} ứng dụng tài chính và tin nhắn SMS Brandname của ngân hàng.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurfaceVariant
+                )
+                groups.forEach { group ->
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            group.title,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            group.names.forEach { name ->
+                                Surface(
+                                    shape = RoundedCornerShape(corners.smallDp.dp),
+                                    color = colors.surfaceContainerLow,
+                                    border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.65f))
+                                ) {
+                                    Text(
+                                        name,
+                                        Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = colors.onSurface
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = { TextButton(onClick = dismiss) { Text("Đóng") } }
+    )
 }
