@@ -1,5 +1,10 @@
 package com.congdu28.quanlytaichinh
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -11,6 +16,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
@@ -20,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -90,6 +99,81 @@ internal fun SettingsTitleRow(
     }
 }
 
+@Composable
+internal fun SettingsAccordionCard(
+    title: String,
+    subtitle: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    icon: ImageVector? = null,
+    iconPainter: Painter? = null,
+    badge: String? = null,
+    badgeActive: Boolean = false,
+    highlightIcon: Boolean = false,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
+    val pad = if (compact) 12.dp else 16.dp
+    val activeTone = expanded || highlightIcon
+
+    FinanceCard(modifier) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggle)
+                    .padding(horizontal = pad, vertical = if (compact) 11.dp else 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (activeTone) colors.primaryContainer else colors.secondaryContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val tint = if (activeTone) colors.onPrimaryContainer else colors.onSecondaryContainer
+                    when {
+                        icon != null -> Icon(icon, null, Modifier.size(20.dp), tint = tint)
+                        iconPainter != null -> Icon(iconPainter, null, Modifier.size(20.dp), tint = tint)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SettingsTitleRow(title, badge, badgeActive)
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                    contentDescription = if (expanded) "Thu gọn $title" else "Mở rộng $title",
+                    tint = if (expanded) colors.primary else colors.onSurfaceVariant
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(Modifier.fillMaxWidth()) {
+                    HorizontalDivider(
+                        Modifier.padding(horizontal = pad),
+                        color = colors.outlineVariant.copy(alpha = 0.65f)
+                    )
+                    content()
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun SecuritySettingsCard(
@@ -101,42 +185,63 @@ internal fun SecuritySettingsCard(
     onUpdateTimeout: (LockTimeout) -> Unit,
     onToggleHideWalletBalances: (Boolean) -> Unit,
     onToggleHideSpendingAmounts: (Boolean) -> Unit,
-    onOpenPassword: (PasswordDialogMode) -> Unit
+    onOpenPassword: (PasswordDialogMode) -> Unit,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
     val largeFont = LocalDensity.current.fontScale > 1.3f
-    FinanceCard {
-        Column(Modifier.fillMaxWidth()) {
-            // Row 1: Master App Lock Switch
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onToggleLock)
-                    .padding(horizontal = pad, vertical = pad),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FinanceSymbol(Icons.Default.Lock, colors.primaryContainer, colors.onPrimaryContainer)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsTitleRow(
-                        title = "Khóa khi rời ứng dụng",
-                        badge = if (lockConfig.active) "Đang bật" else "Đang tắt",
-                        badgeActive = lockConfig.active
-                    )
-                    Text(
-                        lockConfig.methodSummary(),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = lockConfig.active,
-                    onCheckedChange = { onToggleLock() },
-                    modifier = Modifier.testTag("lock-master-switch")
+    val privacyActive = privacy.hideWalletBalances || privacy.hideSpendingAmounts
+    val headerBadge = when {
+        lockConfig.active -> "Đang khóa"
+        privacyActive -> "Đang ẩn"
+        else -> "Tắt"
+    }
+    val headerSubtitle = buildList {
+        add(if (lockConfig.active) lockConfig.methodSummary() else "Chưa bật khóa")
+        if (privacy.hideWalletBalances) add("Ẩn số dư")
+        if (privacy.hideSpendingAmounts) add("Ẩn thu chi")
+    }.joinToString(" · ")
+
+    SettingsAccordionCard(
+        title = "Bảo mật & Riêng tư",
+        subtitle = headerSubtitle,
+        expanded = expanded,
+        onToggle = onToggleExpand,
+        icon = Icons.Default.Lock,
+        badge = headerBadge,
+        badgeActive = lockConfig.active || privacyActive
+    ) {
+        // Row 1: Master App Lock Switch
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleLock)
+                .padding(horizontal = pad, vertical = pad),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsTitleRow(
+                    title = "Khóa khi rời ứng dụng",
+                    badge = if (lockConfig.active) "Đang bật" else "Đang tắt",
+                    badgeActive = lockConfig.active,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                )
+                Text(
+                    lockConfig.methodSummary(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
                 )
             }
+            Switch(
+                checked = lockConfig.active,
+                onCheckedChange = { onToggleLock() },
+                modifier = Modifier.testTag("lock-master-switch")
+            )
+        }
 
             HorizontalDivider(
                 Modifier.padding(horizontal = pad),
@@ -327,7 +432,6 @@ internal fun SecuritySettingsCard(
                     modifier = Modifier.testTag("privacy-hide-spending-switch")
                 )
             }
-        }
     }
 }
 
@@ -341,15 +445,24 @@ internal fun FinanceDataSettingsCard(
     onSelectDefaultWallet: () -> Unit,
     onManageCategories: () -> Unit,
     onEditPlan: () -> Unit,
-    onPickDataFile: (FinanceFileAction) -> Unit
+    onPickDataFile: (FinanceFileAction) -> Unit,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
     val largeFont = LocalDensity.current.fontScale > 1.3f
 
-    FinanceCard {
-        Column(Modifier.fillMaxWidth()) {
+    SettingsAccordionCard(
+        title = "Tài chính & Dữ liệu",
+        subtitle = "Ví chính, danh mục, kỳ lương, sao lưu JSON & CSV",
+        expanded = expanded,
+        onToggle = onToggleExpand,
+        iconPainter = painterResource(R.drawable.ic_wallet_outline),
+        badge = defaultWallet?.name,
+        badgeActive = defaultWallet != null
+    ) {
             // Row 0: Default Primary Wallet
             Row(
                 Modifier
@@ -517,52 +630,39 @@ internal fun FinanceDataSettingsCard(
                     Text("Đang xử lý tệp…", style = MaterialTheme.typography.labelMedium, color = colors.primary)
                 }
             }
-        }
     }
 }
 
 @Composable
-internal fun AboutAppCard() {
+internal fun AboutAppCard(
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
+) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
     val corners = LocalFinanceAppearance.current.corners
 
-    FinanceCard {
+    SettingsAccordionCard(
+        title = "Giới thiệu ứng dụng",
+        subtitle = "Tính năng chính & thông tin v${BuildConfig.VERSION_NAME}",
+        expanded = expanded,
+        onToggle = onToggleExpand,
+        icon = Icons.Default.Info,
+        badge = "Tác giả: CD",
+        badgeActive = true
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .padding(pad),
             verticalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 12.dp)
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.primaryContainer),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ic_wallet_outline),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = colors.onPrimaryContainer
-                    )
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsTitleRow("Quản lý tài chính", "v${BuildConfig.VERSION_NAME}", badgeActive = true)
-                    Text(
-                        "Theo dõi thu chi cá nhân nhanh gọn, riêng tư và hoạt động hoàn toàn trên thiết bị.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
+            Text(
+                "Quản lý tài chính cá nhân nhanh gọn, riêng tư và hoạt động hoàn toàn trên thiết bị.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurfaceVariant
+            )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),

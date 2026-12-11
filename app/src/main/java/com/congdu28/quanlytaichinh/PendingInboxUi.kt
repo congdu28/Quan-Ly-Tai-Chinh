@@ -180,119 +180,129 @@ internal fun AutoCaptureSettingsCard(
     onToggle: (Boolean) -> Unit,
     onToggleAutoSave: (Boolean) -> Unit,
     onOpenAccessSettings: () -> Unit,
-    onViewSupportedBanks: () -> Unit = {}
+    onViewSupportedBanks: () -> Unit = {},
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
     val active = enabled && accessGranted
     val supportedCount = BankNotificationParser.supportedCount()
-    FinanceCard {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        if (!accessGranted) onOpenAccessSettings() else onToggle(!enabled)
-                    }
-                    .padding(horizontal = pad, vertical = pad),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FinanceSymbol(Icons.Default.Notifications, colors.primaryContainer, colors.onPrimaryContainer)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsTitleRow(
-                        title = "Đọc thông báo ngân hàng",
-                        badge = if (active) "Đang bật" else if (accessGranted) "Đang tắt" else "Cần cấp quyền",
-                        badgeActive = active
-                    )
-                    Text(
-                        "Hỗ trợ hơn $supportedCount ngân hàng trong/ngoài nước, ngân hàng số, ví điện tử và SMS Banking.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
+    val headerBadge = when {
+        active && pendingCount > 0 -> "$pendingCount chờ duyệt"
+        active -> "Đang bật"
+        accessGranted -> "Đang tắt"
+        else -> "Cần quyền"
+    }
+    val headerSubtitle = when {
+        active && autoSaveEnabled -> "Tự lưu ngay · $supportedCount+ ngân hàng & SMS"
+        active -> "Chờ duyệt trước khi lưu · $supportedCount+ ngân hàng & SMS"
+        else -> "Nhận diện biến động $supportedCount+ ngân hàng, ví & SMS"
+    }
+
+    SettingsAccordionCard(
+        title = "Tự động đọc thông báo",
+        subtitle = headerSubtitle,
+        expanded = expanded,
+        onToggle = onToggleExpand,
+        icon = Icons.Default.Notifications,
+        badge = headerBadge,
+        badgeActive = active
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable {
+                    if (!accessGranted) onOpenAccessSettings() else onToggle(!enabled)
                 }
-                Switch(
-                    checked = active,
-                    onCheckedChange = { want ->
-                        if (want && !accessGranted) onOpenAccessSettings()
-                        else onToggle(want)
-                    },
-                    modifier = Modifier.testTag("auto-capture-switch")
-                )
-            }
-
-            HorizontalDivider(
-                Modifier.padding(horizontal = pad),
-                color = colors.outlineVariant.copy(alpha = 0.65f)
-            )
-
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable(enabled = active) { onToggleAutoSave(!autoSaveEnabled) }
-                    .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsTitleRow(
-                        title = "Tự động lưu giao dịch ngay",
-                        badge = if (active && autoSaveEnabled) "Tự lưu" else null,
-                        badgeActive = true,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
-                    )
-                    Text(
-                        if (defaultWalletName != null) {
-                            "Tự ghi thẳng vào ví $defaultWalletName, không cần mở app xác nhận."
-                        } else {
-                            "Tự ghi vào ví đang dùng đầu tiên (nên đặt Ví chính mặc định)."
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = autoSaveEnabled,
-                    enabled = active,
-                    onCheckedChange = onToggleAutoSave,
-                    modifier = Modifier.testTag("auto-capture-autosave-switch")
-                )
-            }
-
-            HorizontalDivider(
-                Modifier.padding(horizontal = pad),
-                color = colors.outlineVariant.copy(alpha = 0.65f)
-            )
-
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+                .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Đọc thông báo ngân hàng", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
                 Text(
-                    "Xử lý 100% ngoại tuyến trên điện thoại, tự bỏ qua mã OTP & quảng cáo, không gửi thông báo ra ngoài.",
+                    "Bắt biến động số dư từ ứng dụng ngân hàng, ví điện tử và SMS Brandname.",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.onSurfaceVariant
                 )
-                FlowRow(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FinanceSecondaryButton(
-                        if (accessGranted) "Quản lý quyền đọc thông báo" else "Cấp quyền đọc thông báo",
-                        onOpenAccessSettings,
-                        Modifier.testTag("open-notification-access")
-                    )
-                    Box(Modifier.align(Alignment.CenterVertically)) {
-                        TextButton(onClick = onViewSupportedBanks) {
-                            Text("Danh sách hỗ trợ ($supportedCount+)")
-                        }
-                    }
-                    if (pendingCount > 0) {
-                        Box(Modifier.align(Alignment.CenterVertically)) {
-                            StatusBadge("$pendingCount chờ duyệt", true)
-                        }
+            }
+            Switch(
+                checked = active,
+                onCheckedChange = { want ->
+                    if (want && !accessGranted) onOpenAccessSettings()
+                    else onToggle(want)
+                },
+                modifier = Modifier.testTag("auto-capture-switch")
+            )
+        }
+
+        HorizontalDivider(
+            Modifier.padding(horizontal = pad),
+            color = colors.outlineVariant.copy(alpha = 0.65f)
+        )
+
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clickable(enabled = active) { onToggleAutoSave(!autoSaveEnabled) }
+                .padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SettingsTitleRow(
+                    title = "Tự động lưu giao dịch ngay",
+                    badge = if (active && autoSaveEnabled) "Tự lưu" else null,
+                    badgeActive = true,
+                    style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+                )
+                Text(
+                    if (defaultWalletName != null) {
+                        "Tự ghi thẳng vào ví $defaultWalletName, không cần mở app xác nhận."
+                    } else {
+                        "Tự ghi vào ví đang dùng đầu tiên (nên đặt Ví chính mặc định)."
+                    },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.onSurfaceVariant
+                )
+            }
+            Switch(
+                checked = autoSaveEnabled,
+                enabled = active,
+                onCheckedChange = onToggleAutoSave,
+                modifier = Modifier.testTag("auto-capture-autosave-switch")
+            )
+        }
+
+        HorizontalDivider(
+            Modifier.padding(horizontal = pad),
+            color = colors.outlineVariant.copy(alpha = 0.65f)
+        )
+
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                "Xử lý 100% ngoại tuyến trên điện thoại, tự bỏ qua mã OTP & quảng cáo, không gửi thông báo ra ngoài.",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.onSurfaceVariant
+            )
+            FlowRow(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                FinanceSecondaryButton(
+                    if (accessGranted) "Quản lý quyền đọc thông báo" else "Cấp quyền đọc thông báo",
+                    onOpenAccessSettings,
+                    Modifier.testTag("open-notification-access")
+                )
+                Box(Modifier.align(Alignment.CenterVertically)) {
+                    TextButton(onClick = onViewSupportedBanks) {
+                        Text("Danh sách hỗ trợ ($supportedCount+)")
                     }
                 }
             }

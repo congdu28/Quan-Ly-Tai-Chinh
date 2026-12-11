@@ -160,6 +160,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val showUpdateBanner = shouldShowUpdateBanner(updateStatus, dismissedBannerCode)
     val autoPromptUpdate = shouldShowUpdatePrompt(updateStatus, dismissedPromptCode)
     var page by rememberSaveable { mutableStateOf(Page.HOME) }
+    var expandedSettingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     var dialog by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedId by rememberSaveable { mutableStateOf<Long?>(null) }
     var selectedPendingId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -176,6 +177,9 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val draftState = rememberSaveableStateHolder()
     val draftKey = selectedId ?: selectedPendingId ?: "new-entry"
     val listState = rememberLazyListState()
+    fun toggleSettingsSection(key: String) {
+        expandedSettingsSection = if (expandedSettingsSection == key) null else key
+    }
     fun closeEntry() {
         draftState.removeState(draftKey)
         model.clearVietQr()
@@ -188,7 +192,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         if (openUpdates) {
             closeEntry()
             page = Page.SETTINGS
-            listState.scrollToItem(9)
+            expandedSettingsSection = "updates"
+            listState.scrollToItem(5)
             consumeOpenUpdates()
         }
     }
@@ -414,12 +419,16 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                         }
                         Page.SETTINGS -> {
-                            item { Heading("Cài đặt", "Giao diện, bảo mật và tự động hóa", Icons.Default.Settings) }
-                            item { SettingsSectionLabel("Giao diện") }
+                            item { Heading("Cài đặt", "Chạm từng mục để mở rộng tùy chỉnh", Icons.Default.Settings) }
                             item {
-                                AppearanceSettingsCard(appearance, model::updateAppearance) { dialog = "appearance" }
+                                AppearanceSettingsCard(
+                                    appearance = appearance,
+                                    onUpdate = model::updateAppearance,
+                                    expanded = expandedSettingsSection == "appearance",
+                                    onToggleExpand = { toggleSettingsSection("appearance") },
+                                    onCustomize = { dialog = "appearance" }
+                                )
                             }
-                            item { SettingsSectionLabel("Bảo mật & Riêng tư") }
                             item {
                                 SecuritySettingsCard(
                                     lockConfig = lockConfig,
@@ -436,10 +445,11 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                             PasswordDialogMode.CHANGE -> "passwordChange"
                                             PasswordDialogMode.REMOVE -> "passwordRemove"
                                         }
-                                    }
+                                    },
+                                    expanded = expandedSettingsSection == "security",
+                                    onToggleExpand = { toggleSettingsSection("security") }
                                 )
                             }
-                            item { SettingsSectionLabel("Tự động hóa") }
                             item {
                                 AutoCaptureSettingsCard(
                                     enabled = autoCaptureEnabled,
@@ -450,10 +460,11 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                     onToggle = model::setAutoCaptureEnabled,
                                     onToggleAutoSave = model::setAutoCaptureAutoSave,
                                     onOpenAccessSettings = openNotificationAccess,
-                                    onViewSupportedBanks = { dialog = "supportedBanks" }
+                                    onViewSupportedBanks = { dialog = "supportedBanks" },
+                                    expanded = expandedSettingsSection == "automation",
+                                    onToggleExpand = { toggleSettingsSection("automation") }
                                 )
                             }
-                            item { SettingsSectionLabel("Tài chính & Dữ liệu") }
                             item {
                                 FinanceDataSettingsCard(
                                     plan = plan,
@@ -464,12 +475,27 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                     onSelectDefaultWallet = { dialog = "defaultWallet" },
                                     onManageCategories = { dialog = "categories" },
                                     onEditPlan = { dialog = "plan" },
-                                    onPickDataFile = pickDataFile
+                                    onPickDataFile = pickDataFile,
+                                    expanded = expandedSettingsSection == "financeData",
+                                    onToggleExpand = { toggleSettingsSection("financeData") }
                                 )
                             }
-                            item { SettingsSectionLabel("Ứng dụng") }
-                            item { UpdateSettingsCard(updates, notificationsEnabled, enableNotifications, installUpdate) }
-                            item { AboutAppCard() }
+                            item {
+                                UpdateSettingsCard(
+                                    updates = updates,
+                                    notificationsEnabled = notificationsEnabled,
+                                    enableNotifications = enableNotifications,
+                                    install = installUpdate,
+                                    expanded = expandedSettingsSection == "updates",
+                                    onToggleExpand = { toggleSettingsSection("updates") }
+                                )
+                            }
+                            item {
+                                AboutAppCard(
+                                    expanded = expandedSettingsSection == "about",
+                                    onToggleExpand = { toggleSettingsSection("about") }
+                                )
+                            }
                         }
                     }
                 }

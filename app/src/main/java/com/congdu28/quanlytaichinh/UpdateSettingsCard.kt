@@ -27,7 +27,9 @@ internal fun UpdateSettingsCard(
     updates: UpdateModel,
     notificationsEnabled: Boolean,
     enableNotifications: () -> Unit,
-    install: () -> Unit
+    install: () -> Unit,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {}
 ) {
     val status by updates.status.collectAsStateWithLifecycle()
     val colors = MaterialTheme.colorScheme
@@ -47,55 +49,42 @@ internal fun UpdateSettingsCard(
     }
     val hasPending = hasPendingAppUpdate(status)
 
-    FinanceCard {
-        Column(Modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = pad, vertical = pad),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                FinanceSymbol(
-                    Icons.Default.Refresh,
-                    if (hasPending) colors.primaryContainer else colors.secondaryContainer,
-                    if (hasPending) colors.onPrimaryContainer else colors.onSecondaryContainer
-                )
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    SettingsTitleRow("Cập nhật ứng dụng", badge = badgeText, badgeActive = badgeActive)
-                    Text(
-                        "Đang dùng v${BuildConfig.VERSION_NAME} (bản dựng ${BuildConfig.VERSION_CODE})",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
-                }
-            }
+    SettingsAccordionCard(
+        title = "Cập nhật ứng dụng",
+        subtitle = "Phiên bản đang dùng v${BuildConfig.VERSION_NAME}",
+        expanded = expanded,
+        onToggle = onToggleExpand,
+        icon = Icons.Default.Refresh,
+        badge = badgeText,
+        badgeActive = badgeActive,
+        highlightIcon = hasPending
+    ) {
+        Spacer(Modifier.height(if (compact) 10.dp else 12.dp))
+        val boxColor = when (status) {
+            is UpdateStatus.Available, is UpdateStatus.Ready ->
+                colors.primaryContainer.copy(alpha = if (dark) 0.34f else 0.44f)
+            UpdateStatus.Current ->
+                colors.primaryContainer.copy(alpha = if (dark) 0.24f else 0.36f)
+            is UpdateStatus.Error ->
+                colors.errorContainer.copy(alpha = if (dark) 0.38f else 0.55f)
+            else -> colors.surfaceContainerLow
+        }
+        val boxBorder = when (status) {
+            is UpdateStatus.Available, is UpdateStatus.Ready ->
+                BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+            UpdateStatus.Current ->
+                BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f))
+            else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
+        }
 
-            val boxColor = when (status) {
-                is UpdateStatus.Available, is UpdateStatus.Ready ->
-                    colors.primaryContainer.copy(alpha = if (dark) 0.34f else 0.44f)
-                UpdateStatus.Current ->
-                    colors.primaryContainer.copy(alpha = if (dark) 0.24f else 0.36f)
-                is UpdateStatus.Error ->
-                    colors.errorContainer.copy(alpha = if (dark) 0.38f else 0.55f)
-                else -> colors.surfaceContainerLow
-            }
-            val boxBorder = when (status) {
-                is UpdateStatus.Available, is UpdateStatus.Ready ->
-                    BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
-                UpdateStatus.Current ->
-                    BorderStroke(1.dp, colors.primary.copy(alpha = 0.22f))
-                else -> BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.5f))
-            }
-
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = pad),
-                shape = RoundedCornerShape(corners.smallDp.dp),
-                color = boxColor,
-                border = boxBorder
-            ) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = pad),
+            shape = RoundedCornerShape(corners.smallDp.dp),
+            color = boxColor,
+            border = boxBorder
+        ) {
                 Column(
                     Modifier
                         .fillMaxWidth()
@@ -316,7 +305,6 @@ internal fun UpdateSettingsCard(
                     }
                 }
             }
-        }
     }
 }
 

@@ -33,104 +33,83 @@ import androidx.compose.ui.unit.dp
 internal fun AppearanceSettingsCard(
     appearance: AppearancePreferences,
     onUpdate: (AppearancePreferences) -> Unit,
+    expanded: Boolean = true,
+    onToggleExpand: () -> Unit = {},
     onCustomize: () -> Unit
 ) {
     val dynamicSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val colors = MaterialTheme.colorScheme
     val compact = LocalFinanceAppearance.current.density == UiDensity.COMPACT
     val pad = if (compact) 12.dp else 16.dp
-    FinanceCard {
-        Column(Modifier.fillMaxWidth()) {
+    SettingsAccordionCard(
+        title = "Giao diện & Hiển thị",
+        subtitle = appearance.summary(dynamicSupported),
+        expanded = expanded,
+        onToggle = onToggleExpand,
+        icon = Icons.Default.Star,
+        badge = appearance.mode.label,
+        badgeActive = false
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
+            verticalArrangement = Arrangement.spacedBy(11.dp)
+        ) {
+            // Full-width segmented mode picker
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onCustomize)
-                    .padding(horizontal = pad, vertical = pad)
-                    .testTag("open-appearance-sheet"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    .clip(CircleShape)
+                    .background(colors.surfaceContainerLow)
+                    .padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                FinanceSymbol(Icons.Default.Star, colors.primaryContainer, colors.onPrimaryContainer)
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Giao diện và màu sắc", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        appearance.summary(dynamicSupported),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.onSurfaceVariant
-                    )
+                ThemeMode.entries.forEach { mode ->
+                    val selected = appearance.mode == mode
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .heightIn(min = 38.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) colors.primaryContainer else Color.Transparent)
+                            .clickable(role = Role.RadioButton) { onUpdate(appearance.copy(mode = mode)) }
+                            .testTag("theme-mode-${mode.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            mode.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        )
+                    }
                 }
-                Icon(
-                    Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    contentDescription = "Tùy chỉnh chi tiết",
-                    tint = colors.onSurfaceVariant
-                )
             }
 
-            HorizontalDivider(
-                Modifier.padding(horizontal = pad),
-                color = colors.outlineVariant.copy(alpha = 0.65f)
-            )
-
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = pad, vertical = if (compact) 10.dp else 13.dp),
-                verticalArrangement = Arrangement.spacedBy(11.dp)
+            // Balanced color swatch strip + customize pill
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Full-width segmented mode picker
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(CircleShape)
-                        .background(colors.surfaceContainerLow)
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                FlowRow(
+                    Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    ThemeMode.entries.forEach { mode ->
-                        val selected = appearance.mode == mode
-                        Box(
-                            Modifier
-                                .weight(1f)
-                                .heightIn(min = 38.dp)
-                                .clip(CircleShape)
-                                .background(if (selected) colors.primaryContainer else Color.Transparent)
-                                .clickable(role = Role.RadioButton) { onUpdate(appearance.copy(mode = mode)) }
-                                .testTag("theme-mode-${mode.name.lowercase()}"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                mode.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
-                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
-                            )
-                        }
+                    ThemePalette.entries.forEach { palette ->
+                        val selected = !appearance.useDynamicColor && appearance.palette == palette
+                        PaletteDot(
+                            color = paletteSpec(palette).swatch,
+                            selected = selected,
+                            onClick = { onUpdate(appearance.copy(palette = palette, useDynamicColor = false)) }
+                        )
                     }
                 }
-
-                // Balanced color swatch strip + customize pill
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    FlowRow(
-                        Modifier.weight(1f),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        ThemePalette.entries.forEach { palette ->
-                            val selected = !appearance.useDynamicColor && appearance.palette == palette
-                            PaletteDot(
-                                color = paletteSpec(palette).swatch,
-                                selected = selected,
-                                onClick = { onUpdate(appearance.copy(palette = palette, useDynamicColor = false)) }
-                            )
-                        }
-                    }
-                    TextButton(
-                        onClick = onCustomize,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                    ) { Text("Chi tiết", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
-                }
+                TextButton(
+                    onClick = onCustomize,
+                    modifier = Modifier.testTag("open-appearance-sheet"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) { Text("Tùy chỉnh chi tiết", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
