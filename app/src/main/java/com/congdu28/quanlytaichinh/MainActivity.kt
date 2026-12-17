@@ -41,14 +41,18 @@ class MainActivity : FragmentActivity() {
     private var afterAuthentication: (() -> Unit)? = null
     private var openUpdates by mutableStateOf(false)
     private var openBills by mutableStateOf(false)
+    private var openReceivables by mutableStateOf(false)
     private var notificationsEnabled by mutableStateOf(false)
     private var billNotificationsEnabled by mutableStateOf(false)
+    private var receivableNotificationsEnabled by mutableStateOf(false)
     private var notificationAccessGranted by mutableStateOf(false)
     private var backgroundedAtMs: Long? = null
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         notificationsEnabled = UpdateNotifications.enabled(this)
         billNotificationsEnabled = BillNotifications.enabled(this)
+        receivableNotificationsEnabled = ReceivableNotifications.enabled(this)
         if (billNotificationsEnabled) BillNotifications.checkSoon(this)
+        if (receivableNotificationsEnabled) ReceivableNotifications.checkSoon(this)
         if (notificationsEnabled) updates.check(force = true)
     }
     private val installPermissionSettings = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -83,8 +87,10 @@ class MainActivity : FragmentActivity() {
         updates = ViewModelProvider(this)[UpdateModel::class.java]
         UpdateNotifications.schedule(this)
         BillNotifications.schedule(this)
+        ReceivableNotifications.schedule(this)
         openUpdates = savedInstanceState == null && intent.action == UpdateNotifications.OPEN_UPDATES
         openBills = savedInstanceState == null && intent.action == BillNotifications.OPEN_BILLS
+        openReceivables = savedInstanceState == null && intent.action == ReceivableNotifications.OPEN_RECEIVABLES
         if (openUpdates) updates.check(force = true)
         locked = model.lockEnabled.value
         prompt = BiometricPrompt(this, ContextCompat.getMainExecutor(this), object : BiometricPrompt.AuthenticationCallback() {
@@ -118,6 +124,8 @@ class MainActivity : FragmentActivity() {
                 FinanceApp(model, locked, authMessage, { authenticate {} }, ::unlockWithPassword, ::toggleLock, ::toggleBiometric,
                     ::pickVietQr, updates, openUpdates, { openUpdates = false }, notificationsEnabled, { enableNotifications() },
                     ::requestInstall, openBills, { openBills = false }, billNotificationsEnabled, { enableNotifications(BillNotifications.CHANNEL) },
+                    openReceivables, { openReceivables = false }, receivableNotificationsEnabled,
+                    { enableNotifications(ReceivableNotifications.CHANNEL) },
                     notificationAccessGranted, ::openNotificationAccess, ::pickDataFile, ::pickReceipt)
             }
         }
@@ -140,9 +148,11 @@ class MainActivity : FragmentActivity() {
         model.today.value = java.time.LocalDate.now()
         notificationsEnabled = UpdateNotifications.enabled(this)
         billNotificationsEnabled = BillNotifications.enabled(this)
+        receivableNotificationsEnabled = ReceivableNotifications.enabled(this)
         notificationAccessGranted = BankNotificationListener.isAccessGranted(this)
         model.refreshPendingTransactions()
         if (billNotificationsEnabled) BillNotifications.checkSoon(this)
+        if (receivableNotificationsEnabled) ReceivableNotifications.checkSoon(this)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -153,6 +163,7 @@ class MainActivity : FragmentActivity() {
             updates.check(force = true)
         }
         if (intent.action == BillNotifications.OPEN_BILLS) openBills = true
+        if (intent.action == ReceivableNotifications.OPEN_RECEIVABLES) openReceivables = true
     }
 
     override fun onStop() {

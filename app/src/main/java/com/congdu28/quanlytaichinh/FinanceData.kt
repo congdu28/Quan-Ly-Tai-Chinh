@@ -30,7 +30,7 @@ import java.time.LocalDate
 
 enum class EntryType(val label: String, val categories: List<String>) {
     EXPENSE("Khoản chi", listOf("Ăn uống", "Đi lại", "Mua sắm", "Hóa đơn", "Sức khỏe", "Khác")),
-    INCOME("Khoản thu", listOf("Lương", "Thưởng", "Thu nhập thêm", "Khác")),
+    INCOME("Khoản thu", listOf("Lương", "Thưởng", "Thu nợ", "Thu nhập thêm", "Khác")),
     TRANSFER("Chuyển ví", emptyList()),
     ADJUSTMENT("Điều chỉnh số dư", emptyList())
 }
@@ -105,9 +105,18 @@ interface FinanceDao {
     @Query("DELETE FROM CategoryBudget") suspend fun clearBudgets()
     @Update suspend fun updateBill(bill: Bill)
     @Query("DELETE FROM Bill WHERE id = :id AND paidEntryId IS NULL") suspend fun deleteUnpaidBill(id: Long): Int
+    @Query("SELECT * FROM Receivable ORDER BY CASE WHEN dueDay IS NULL THEN 1 ELSE 0 END, dueDay, id") suspend fun receivables(): List<Receivable>
+    @Query("SELECT * FROM Receivable WHERE id = :id") suspend fun receivable(id: Long): Receivable?
+    @Query("SELECT * FROM Receivable WHERE receivedEntryId = :entryId") suspend fun receivableForEntry(entryId: Long): Receivable?
+    @Query("SELECT COUNT(*) FROM Receivable WHERE receivedEntryId IS NULL AND dueDay IS NOT NULL AND dueDay <= :today") suspend fun dueReceivableCount(today: Long): Int
+    @Insert suspend fun insertReceivable(receivable: Receivable): Long
+    @Insert suspend fun insertReceivables(receivables: List<Receivable>)
+    @Update suspend fun updateReceivable(receivable: Receivable)
+    @Query("DELETE FROM Receivable WHERE id = :id AND receivedEntryId IS NULL") suspend fun deletePendingReceivable(id: Long): Int
+    @Query("DELETE FROM Receivable") suspend fun clearReceivables()
 }
 
-@Database(entities = [Wallet::class, Entry::class, Bill::class, SavedPlan::class, CategoryBudget::class], version = 5)
+@Database(entities = [Wallet::class, Entry::class, Bill::class, Receivable::class, SavedPlan::class, CategoryBudget::class], version = 6)
 abstract class FinanceDatabase : RoomDatabase() {
     abstract fun finance(): FinanceDao
 
@@ -147,9 +156,22 @@ abstract class FinanceDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS `Receivable` (
+                        `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `title` TEXT NOT NULL, `amount` INTEGER NOT NULL,
+                        `dueDay` INTEGER, `note` TEXT NOT NULL, `receivedEntryId` INTEGER,
+                        FOREIGN KEY(`receivedEntryId`) REFERENCES `Entry`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_Receivable_receivedEntryId` ON `Receivable` (`receivedEntryId`)")
+            }
+        }
+
         internal fun get(context: android.content.Context): FinanceDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, FinanceDatabase::class.java, "finance.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { instance = it }
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6).build().also { instance = it }
         }
     }
 }
@@ -178,7 +200,8 @@ internal data class FinanceSnapshot(
     val ledger: Ledger = Ledger(),
     val bills: List<Bill> = emptyList(),
     val plan: BalancePlan = BalancePlan(),
-    val budgets: List<CategoryBudget> = emptyList()
+    val budgets: List<CategoryBudget> = emptyList(),
+    val receivables: List<Receivable> = emptyList()
 )
 
 internal enum class SpendingKind(val title: String) {
@@ -237,7 +260,7 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         preferences.getLong("payday", Long.MIN_VALUE).takeUnless { it == Long.MIN_VALUE },
         preferences.getLong("reserve", 0)
     )
-    internal val snapshot = database.invalidationTracker.createFlow("Wallet", "Entry", "Bill", "SavedPlan", "CategoryBudget")
+    internal val snapshot = database.invalidationTracker.createFlow("Wallet", "Entry", "Bill", "Receivable", "SavedPlan", "CategoryBudget")
         .map { database.readFinance(legacyPlan) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), FinanceSnapshot(plan = legacyPlan))
     val lockConfig = MutableStateFlow(AppLockConfig.load(preferences))
@@ -338,7 +361,13 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun remove(entry: Entry, complete: (Boolean) -> Unit) = mutateBills(complete) { deleteEntryAndReopenBill(database, entry.id) }
+    fun remove(entry: Entry, complete: (Boolean) -> Unit) = mutate({ ok ->
+        if (ok) {
+            BillNotifications.checkSoon(getApplication())
+            ReceivableNotifications.checkSoon(getApplication())
+        }
+        complete(ok)
+    }) { deleteEntryAndReopenBill(database, entry.id) }
 
     internal fun saveBill(request: Bill, complete: (Boolean) -> Unit) = mutateBills(complete) {
         if (request.title.isBlank() || request.amount !in 1..MAX_AMOUNT || request.monthAnchor !in 1..31) return@mutateBills false
@@ -360,6 +389,40 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
 
     internal fun removeBill(bill: Bill, complete: (Boolean) -> Unit) = mutateBills(complete) { dao.deleteUnpaidBill(bill.id) > 0 }
 
+    internal fun saveReceivable(request: Receivable, complete: (Boolean) -> Unit) = mutateReceivables(complete) {
+        val title = request.title.trim()
+        val note = request.note.trim()
+        if (title.isBlank() || title.length > 70 || request.amount !in 1..MAX_AMOUNT || note.length > 100) {
+            return@mutateReceivables false
+        }
+        database.withTransaction {
+            if (request.id == 0L) {
+                dao.insertReceivable(request.copy(title = title, note = note, receivedEntryId = null))
+            } else {
+                val current = dao.receivable(request.id) ?: return@withTransaction false
+                if (current.receivedEntryId != null) return@withTransaction false
+                dao.updateReceivable(current.copy(title = title, amount = request.amount, dueDay = request.dueDay, note = note))
+            }
+            true
+        }
+    }
+
+    internal fun markReceivableCollected(
+        receivable: Receivable,
+        walletId: Long,
+        amount: Long,
+        day: Long,
+        timeMinutes: Int = -1,
+        category: String = "Thu nợ",
+        keepRemainder: Boolean = false,
+        complete: (Boolean) -> Unit
+    ) = mutateReceivables(complete) {
+        collectReceivable(database, receivable, walletId, amount, day, timeMinutes, category, keepRemainder)
+    }
+
+    internal fun removeReceivable(receivable: Receivable, complete: (Boolean) -> Unit) =
+        mutateReceivables(complete) { dao.deletePendingReceivable(receivable.id) > 0 }
+
     fun updatePlan(value: BalancePlan, complete: (Boolean) -> Unit) =
         write(complete) { dao.savePlan(SavedPlan(payday = value.payday, reserve = value.reserve)) }
 
@@ -373,7 +436,13 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
     internal suspend fun readFinance(): FinanceSnapshot = database.readFinance(legacyPlan)
 
     internal fun restoreFinance(backup: FinanceSnapshot, complete: (Boolean) -> Unit) =
-        mutateBills(complete) {
+        mutate({ ok ->
+            if (ok) {
+                BillNotifications.checkSoon(getApplication())
+                ReceivableNotifications.checkSoon(getApplication())
+            }
+            complete(ok)
+        }) {
             database.replaceFinance(backup)
             database.backfillLegacyEntryTimes()
             if (resolveDefaultWalletId(backup.ledger.wallets, defaultWalletId.value) == null) {
@@ -481,6 +550,11 @@ class FinanceModel(application: Application) : AndroidViewModel(application) {
 
     private fun mutateBills(complete: (Boolean) -> Unit, operation: suspend () -> Boolean) = mutate({ ok ->
         if (ok) BillNotifications.checkSoon(getApplication())
+        complete(ok)
+    }, operation)
+
+    private fun mutateReceivables(complete: (Boolean) -> Unit, operation: suspend () -> Boolean) = mutate({ ok ->
+        if (ok) ReceivableNotifications.checkSoon(getApplication())
         complete(ok)
     }, operation)
 

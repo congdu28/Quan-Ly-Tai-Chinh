@@ -43,6 +43,7 @@ internal suspend fun FinanceDatabase.saveLedgerEntry(entry: Entry): Boolean = wi
         dao.insert(entry)
     } else {
         if (entry.type != EntryType.EXPENSE && dao.billForEntry(entry.id) != null) return@withTransaction false
+        if (entry.type != EntryType.INCOME && dao.receivableForEntry(entry.id) != null) return@withTransaction false
         if (dao.update(entry) == 0) return@withTransaction false
         dao.reopenChangedWallets((previousWallets + walletIds).distinct())
     }

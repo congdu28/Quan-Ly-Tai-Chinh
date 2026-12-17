@@ -97,7 +97,8 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                          qr: VietQr? = null, receipt: ReceiptDraft? = null,
                          receiptTimeMinutes: Int = -1, receiptType: EntryType? = null,
                          inputOptions: (@Composable () -> Unit)? = null, reading: Boolean = false,
-                         billPayment: Boolean = false, defaultWalletId: Long? = null,
+                         billPayment: Boolean = false, receivableCollection: Boolean = false,
+                         defaultWalletId: Long? = null,
                          categoryCatalog: CategoryCatalog = CategoryCatalog(),
                          prefill: Entry? = null,
                          save: (Entry, () -> Unit) -> Unit, delete: () -> Unit) {
@@ -154,6 +155,8 @@ internal fun EntryDialog(wallets: List<Wallet>, entry: Entry?, dismiss: () -> Un
                     }
                 } else if (billPayment) {
                     Text("Khoản chi này được ghi từ một lần thanh toán hóa đơn.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (receivableCollection) {
+                    Text("Khoản thu này được ghi từ một khoản chờ thu.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else {
                     if (receipt != null) {
                         Text("Kiểm tra loại giao dịch và chọn ví trước khi lưu.")

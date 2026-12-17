@@ -79,7 +79,7 @@ class BillDatabaseTest {
             old.execSQL("INSERT INTO Entry (id, type, amount, walletId, category, note, day) VALUES (1, 'EXPENSE', 55000, 1, 'Hóa đơn', 'Điện', 20000)")
             old.execSQL("INSERT INTO Bill (id, title, amount, dueDay, repeat, monthAnchor, paidEntryId, nextCreated) VALUES (1, 'Điện', 55000, 20000, 'ONCE', 1, 1, 0)")
         }
-        migration.runMigrationsAndValidate(name, 5, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, FinanceDatabase.MIGRATION_4_5).close()
+        migration.runMigrationsAndValidate(name, 6, true, FinanceDatabase.MIGRATION_2_3, FinanceDatabase.MIGRATION_3_4, FinanceDatabase.MIGRATION_4_5, FinanceDatabase.MIGRATION_5_6).close()
         val db = Room.databaseBuilder(context, FinanceDatabase::class.java, name).build()
         try {
             val oldPlan = BalancePlan(20002, 100_000)
@@ -115,5 +115,63 @@ class BillDatabaseTest {
                 assertEquals(bill, dao.bills().single())
             }
         } finally { db.close() }
+    }
+
+    @Test fun migrationFiveToSixAndReceivableCollectionLifecycle() = runBlocking {
+        val name = "migration-receivable-test"
+        val context = instrumentation.targetContext
+        context.deleteDatabase(name)
+        migration.createDatabase(name, 5).use { old ->
+            old.execSQL("INSERT INTO Wallet (id, name, opening, archived) VALUES (1, 'Tiền mặt', 500000, 0)")
+            old.execSQL("INSERT INTO Wallet (id, name, opening, archived) VALUES (2, 'Ví cất', 0, 1)")
+        }
+        migration.runMigrationsAndValidate(name, 6, true, FinanceDatabase.MIGRATION_5_6).close()
+
+        val db = Room.databaseBuilder(context, FinanceDatabase::class.java, name).build()
+        try {
+            val dao = db.finance()
+            val today = LocalDate.now()
+            val firstId = dao.insertReceivable(Receivable(title = "Minh vay", amount = 300_000, dueDay = today.toEpochDay(), note = "Tiền trọ"))
+            val first = requireNotNull(dao.receivable(firstId))
+
+            // Archived wallet cannot receive collection
+            assertFalse(collectReceivable(db, first, 2, 300_000, today.toEpochDay()))
+            assertTrue(dao.entries().isEmpty())
+
+            // Partial collection with keepRemainder splits amount cleanly and preserves conservation
+            assertTrue(collectReceivable(db, first, 1, 120_000, today.toEpochDay(), keepRemainder = true))
+            val allAfterPartial = dao.receivables()
+            assertEquals(2, allAfterPartial.size)
+            val collectedFirst = allAfterPartial.single { it.id == firstId }
+            val remainder = allAfterPartial.single { it.id != firstId }
+            assertEquals(120_000L, collectedFirst.amount)
+            assertEquals(180_000L, remainder.amount)
+            val incomeEntry = dao.entries().single()
+            assertEquals(EntryType.INCOME, incomeEntry.type)
+            assertEquals(120_000L, incomeEntry.amount)
+            assertEquals(incomeEntry.id, collectedFirst.receivedEntryId)
+            assertEquals(620_000L, Ledger(dao.wallets(), dao.entries()).total)
+
+            // Cannot change linked INCOME entry to EXPENSE
+            assertFalse(db.saveLedgerEntry(incomeEntry.copy(type = EntryType.EXPENSE)))
+
+            // Deleting entry reopens linked receivable back to pending (amount = 120_000)
+            assertTrue(deleteEntryAndReopenBill(db, incomeEntry.id))
+            assertTrue(dao.entries().isEmpty())
+            val reopened = requireNotNull(dao.receivable(firstId))
+            assertNull(reopened.receivedEntryId)
+            assertEquals(120_000L, reopened.amount)
+            assertEquals(500_000L, Ledger(dao.wallets(), dao.entries()).total)
+
+            // Concurrent double collection only succeeds once
+            val attempts = listOf(
+                async { collectReceivable(db, reopened, 1, 120_000, today.toEpochDay()) },
+                async { collectReceivable(db, reopened, 1, 120_000, today.toEpochDay()) }
+            )
+            assertEquals(1, attempts.count { it.await() })
+            assertEquals(620_000L, Ledger(dao.wallets(), dao.entries()).total)
+        } finally {
+            db.close()
+        }
     }
 }

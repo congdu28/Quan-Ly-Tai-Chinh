@@ -26,6 +26,7 @@ internal suspend fun deleteEntryAndReopenBill(database: FinanceDatabase, entryId
         val entry = dao.entry(entryId) ?: return@withTransaction false
         if (entry.type == EntryType.ADJUSTMENT) return@withTransaction false
         dao.billForEntry(entryId)?.let { dao.updateBill(it.copy(paidEntryId = null)) }
+        dao.receivableForEntry(entryId)?.let { dao.updateReceivable(it.copy(receivedEntryId = null)) }
         if (dao.deleteEntry(entryId) == 0) return@withTransaction false
         dao.reopenChangedWallets(listOfNotNull(entry.walletId, entry.targetId))
         true

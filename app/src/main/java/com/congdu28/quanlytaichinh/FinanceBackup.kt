@@ -10,18 +10,20 @@ import java.time.LocalDate
 
 internal suspend fun FinanceDatabase.readFinance(legacyPlan: BalancePlan = BalancePlan()): FinanceSnapshot = withTransaction {
     val dao = finance()
-    FinanceSnapshot(Ledger(dao.wallets(), dao.entries()), dao.bills(), dao.savedPlan()?.toPlan() ?: legacyPlan, dao.budgets())
+    FinanceSnapshot(Ledger(dao.wallets(), dao.entries()), dao.bills(), dao.savedPlan()?.toPlan() ?: legacyPlan, dao.budgets(), dao.receivables())
 }
 
 internal suspend fun FinanceDatabase.replaceFinance(backup: FinanceSnapshot) = withTransaction {
     val dao = finance()
     dao.clearBills()
+    dao.clearReceivables()
     dao.clearEntries()
     dao.clearWallets()
     dao.clearBudgets()
     dao.insertWallets(backup.ledger.wallets)
     dao.insert(backup.ledger.entries)
     dao.insertBills(backup.bills)
+    dao.insertReceivables(backup.receivables)
     dao.saveBudgets(backup.budgets)
     dao.savePlan(SavedPlan(payday = backup.plan.payday, reserve = backup.plan.reserve))
 }
@@ -50,6 +52,11 @@ internal object FinanceBackup {
         }))
         .put("plan", JSONObject().put("payday", data.plan.payday ?: JSONObject.NULL).put("reserve", data.plan.reserve))
         .put("budgets", JSONArray(data.budgets.map { JSONObject().put("category", it.category).put("amount", it.amount) }))
+        .put("receivables", JSONArray(data.receivables.map {
+            JSONObject().put("id", it.id).put("title", it.title).put("amount", it.amount)
+                .put("dueDay", it.dueDay ?: JSONObject.NULL).put("note", it.note)
+                .put("receivedEntryId", it.receivedEntryId ?: JSONObject.NULL)
+        }))
         .toString().also { require(it.length <= MAX_CHARS) }
 
     fun read(input: InputStream): FinanceSnapshot {
@@ -119,13 +126,37 @@ internal object FinanceBackup {
             }
         }
         require(budgets.distinctBy(CategoryBudget::category).size == budgets.size)
+        val receivables = if (root.has("receivables") && !root.isNull("receivables")) {
+            root.objects("receivables") {
+                Receivable(
+                    integer("id"),
+                    getString("title"),
+                    integer("amount"),
+                    optionalInteger("dueDay"),
+                    getString("note"),
+                    optionalInteger("receivedEntryId")
+                ).also {
+                    require(it.id > 0 && it.title.isNotBlank() && it.title.length <= 70 && it.amount in 1..MAX_AMOUNT && it.note.length <= 100)
+                    require(it.receivedEntryId == null || entriesById[it.receivedEntryId]?.type == EntryType.INCOME)
+                    it.dueDay?.let(LocalDate::ofEpochDay)
+                }
+            }
+        } else emptyList()
+        require(receivables.distinctBy(Receivable::id).size == receivables.size)
+        val collections = receivables.mapNotNull(Receivable::receivedEntryId)
+        require(collections.toSet().size == collections.size)
         val ledger = Ledger(
             wallets.sortedBy(Wallet::id),
             entries.sortedWith(compareByDescending<Entry> { it.day }.thenByDescending { it.timeMinutes }.thenByDescending { it.id })
         )
         require(ledger.wallets.none { it.archived && ledger.balances[it.id] != 0L })
-        return FinanceSnapshot(ledger,
-            bills.sortedWith(compareBy<Bill> { it.dueDay }.thenBy { it.id }), plan, budgets.sortedBy(CategoryBudget::category))
+        return FinanceSnapshot(
+            ledger,
+            bills.sortedWith(compareBy<Bill> { it.dueDay }.thenBy { it.id }),
+            plan,
+            budgets.sortedBy(CategoryBudget::category),
+            receivables.sortedReceivables()
+        )
     }
 
     private fun JSONObject.integer(key: String): Long = when (val value = get(key)) {

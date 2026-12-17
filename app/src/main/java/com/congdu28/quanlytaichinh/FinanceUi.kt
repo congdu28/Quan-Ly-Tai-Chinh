@@ -90,7 +90,7 @@ fun extractTimeMinutesFromText(text: String): Int? {
 internal fun Entry.effectiveTimeMinutes(): Int =
     timeMinutes.takeIf { it in 0..1439 } ?: extractTimeMinutesFromText(note) ?: -1
 
-private enum class Page { HOME, HISTORY, WALLETS, BILLS, SETTINGS }
+private enum class Page { HOME, HISTORY, WALLETS, BILLS, RECEIVABLES, SETTINGS }
 
 @Composable
 internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: String?, unlock: () -> Unit,
@@ -99,6 +99,8 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
                         consumeOpenUpdates: () -> Unit, notificationsEnabled: Boolean, enableNotifications: () -> Unit,
                         installUpdate: () -> Unit, openBills: Boolean, consumeOpenBills: () -> Unit,
                         billNotificationsEnabled: Boolean, enableBillNotifications: () -> Unit,
+                        openReceivables: Boolean, consumeOpenReceivables: () -> Unit,
+                        receivableNotificationsEnabled: Boolean, enableReceivableNotifications: () -> Unit,
                         notificationAccessGranted: Boolean, openNotificationAccess: () -> Unit,
                         pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val workspaceState = rememberSaveableStateHolder()
@@ -112,7 +114,8 @@ internal fun FinanceApp(model: FinanceModel, locked: Boolean, authMessage: Strin
         workspaceState.SaveableStateProvider("finance-workspace") {
             FinanceWorkspace(model, authMessage, toggleLock, toggleBiometric, pickVietQr, updates, openUpdates, consumeOpenUpdates,
                 notificationsEnabled, enableNotifications, installUpdate, openBills, consumeOpenBills, billNotificationsEnabled,
-                enableBillNotifications, notificationAccessGranted, openNotificationAccess, pickDataFile, pickReceipt)
+                enableBillNotifications, openReceivables, consumeOpenReceivables, receivableNotificationsEnabled,
+                enableReceivableNotifications, notificationAccessGranted, openNotificationAccess, pickDataFile, pickReceipt)
         }
     }
 }
@@ -122,7 +125,9 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                              pickVietQr: () -> Unit, updates: UpdateModel, openUpdates: Boolean, consumeOpenUpdates: () -> Unit,
                              notificationsEnabled: Boolean, enableNotifications: () -> Unit, installUpdate: () -> Unit,
                              openBills: Boolean, consumeOpenBills: () -> Unit, billNotificationsEnabled: Boolean,
-                             enableBillNotifications: () -> Unit, notificationAccessGranted: Boolean, openNotificationAccess: () -> Unit,
+                             enableBillNotifications: () -> Unit, openReceivables: Boolean, consumeOpenReceivables: () -> Unit,
+                             receivableNotificationsEnabled: Boolean, enableReceivableNotifications: () -> Unit,
+                             notificationAccessGranted: Boolean, openNotificationAccess: () -> Unit,
                              pickDataFile: (FinanceFileAction) -> Unit, pickReceipt: () -> Unit) {
     val snapshot by model.snapshot.collectAsStateWithLifecycle()
     val ledger = snapshot.ledger
@@ -134,7 +139,12 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val spentByCategory = remember(categorySpending) { categorySpending.associate { it.category to it.current } }
     val pendingBills = remember(bills) { bills.filter { it.paidEntryId == null } }
     val paidBills = remember(bills) { bills.filter { it.paidEntryId != null }.asReversed() }
+    val receivables = snapshot.receivables
+    val pendingReceivables = remember(receivables) { receivables.filter { it.receivedEntryId == null } }
+    val collectedReceivables = remember(receivables) { receivables.filter { it.receivedEntryId != null }.asReversed() }
+    val receivableSummary = remember(receivables, today) { receivables.receivableSummary(today) }
     val entriesById = remember(ledger.entries) { ledger.entries.associateBy(Entry::id) }
+    val walletsById = remember(ledger.wallets) { ledger.wallets.associateBy(Wallet::id) }
     val plan = snapshot.plan
     val lockConfig by model.lockConfig.collectAsStateWithLifecycle()
     val privacy by model.privacy.collectAsStateWithLifecycle()
@@ -170,6 +180,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
     val selectedWallet = ledger.wallets.find { it.id == selectedWalletId }
     var selectedBillId by rememberSaveable { mutableStateOf<Long?>(null) }
     val selectedBill = bills.find { it.id == selectedBillId }
+    var selectedReceivableId by rememberSaveable { mutableStateOf<Long?>(null) }
+    val selectedReceivable = receivables.find { it.id == selectedReceivableId }
     var historyFilter by rememberSaveable { mutableStateOf(HistoryFilter()) }
     val historyEntries = remember(ledger.entries, historyFilter) {
         if (historyFilter.isActive) ledger.entries.filter(historyFilter::matches) else ledger.entries
@@ -203,6 +215,14 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             page = Page.BILLS
             listState.scrollToItem(0)
             consumeOpenBills()
+        }
+    }
+    LaunchedEffect(openReceivables) {
+        if (openReceivables) {
+            closeEntry()
+            page = Page.RECEIVABLES
+            listState.scrollToItem(0)
+            consumeOpenReceivables()
         }
     }
     val snackbar = remember { SnackbarHostState() }
@@ -261,7 +281,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         activeWallets.isEmpty() -> "Chọn ví để ghi giao dịch"
         else -> "Ghi giao dịch"
     }
-    BackHandler(enabled = page == Page.BILLS && dialog == null) { open(Page.HOME) }
+    BackHandler(enabled = (page == Page.BILLS || page == Page.RECEIVABLES) && dialog == null) { open(Page.HOME) }
 
     Box(Modifier.fillMaxSize()) {
         FinanceBackdrop()
@@ -297,6 +317,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                             item {
                                 Overview(ledger, plan, bills, today, privacy.hideWalletBalances,
+                                    pendingReceivablesTotal = receivableSummary.totalPending,
                                     toggleHide = { model.setHideWalletBalances(!privacy.hideWalletBalances) }) { dialog = "plan" }
                             }
                             item { PrimaryAction(recordAction, ::addEntry) }
@@ -340,6 +361,14 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }
                             item { FinanceSecondaryButton("Xem thống kê tuần · tháng · năm", { dialog = "monthlySpending" }) }
                             item { BillsShortcut(bills, today) { open(Page.BILLS) } }
+                            item {
+                                ReceivablesShortcut(
+                                    receivables = receivables,
+                                    currentDate = today,
+                                    open = { open(Page.RECEIVABLES) },
+                                    add = { selectedReceivableId = null; dialog = "receivableEditor" }
+                                )
+                            }
                             item {
                                 CategoryBudgetsCard(snapshot.budgets, spentByCategory, edit = { dialog = "budgets" }) { category ->
                                     historyFilter = HistoryFilter(type = EntryType.EXPENSE, category = category,
@@ -415,6 +444,73 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                                 SettingsPanel(Icons.Default.DateRange, "Nhắc hóa đơn", "Nhắc các khoản đến hạn hoặc quá hạn.") {
                                     FinanceSecondaryButton(if (billNotificationsEnabled) "Cài đặt thông báo hóa đơn" else "Bật thông báo hóa đơn",
                                         enableBillNotifications)
+                                }
+                            }
+                        }
+                        Page.RECEIVABLES -> {
+                            item { TextButton(onClick = { open(Page.HOME) }) { Text("Về Tổng quan") } }
+                            item {
+                                Heading(
+                                    "Khoản chờ thu",
+                                    "${pendingReceivables.size} khoản chưa thu",
+                                    Icons.Default.KeyboardArrowUp
+                                )
+                            }
+                            if (receivableSummary.pendingCount > 0) {
+                                item { ReceivablesSummaryCard(receivableSummary) }
+                            }
+                            item {
+                                PrimaryAction("Thêm khoản chờ thu") {
+                                    selectedReceivableId = null
+                                    dialog = "receivableEditor"
+                                }
+                            }
+                            if (pendingReceivables.isEmpty()) {
+                                item {
+                                    EmptyCard(
+                                        "Chưa có khoản chờ thu",
+                                        "Thêm khoản cho vay hoặc tiền chờ nhận để theo dõi và cộng vào ví khi thu được."
+                                    )
+                                }
+                            }
+                            items(pendingReceivables, key = { it.id }) { receivable ->
+                                ReceivableCard(
+                                    receivable = receivable,
+                                    entry = null,
+                                    walletName = null,
+                                    currentDate = today,
+                                    canCollect = activeWallets.isNotEmpty(),
+                                    edit = { selectedReceivableId = receivable.id; dialog = "receivableEditor" },
+                                    collect = { selectedReceivableId = receivable.id; dialog = "receivableCollect" },
+                                    undo = {}
+                                )
+                            }
+                            if (collectedReceivables.isNotEmpty()) {
+                                item { SectionTitle("Đã thu", null) {} }
+                            }
+                            items(collectedReceivables, key = { it.id }) { receivable ->
+                                val linkedEntry = entriesById[receivable.receivedEntryId]
+                                ReceivableCard(
+                                    receivable = receivable,
+                                    entry = linkedEntry,
+                                    walletName = linkedEntry?.walletId?.let { walletsById[it]?.name },
+                                    currentDate = today,
+                                    canCollect = false,
+                                    edit = {},
+                                    collect = {},
+                                    undo = { selectedReceivableId = receivable.id; dialog = "receivableUndo" }
+                                )
+                            }
+                            item {
+                                SettingsPanel(
+                                    Icons.Default.DateRange,
+                                    "Nhắc khoản chờ thu",
+                                    "Nhắc các khoản chờ thu đến ngày hoặc quá hạn."
+                                ) {
+                                    FinanceSecondaryButton(
+                                        if (receivableNotificationsEnabled) "Cài đặt thông báo chờ thu" else "Bật thông báo chờ thu",
+                                        enableReceivableNotifications
+                                    )
                                 }
                             }
                         }
@@ -507,8 +603,8 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
             onDismissRequest = model::dismissRestore, allowDismiss = !dataFileState.busy,
             title = { Text("Khôi phục dữ liệu từ tệp?") },
             text = { DialogFields {
-                Text("Bản sao có ${backup.ledger.wallets.size} ví, ${backup.ledger.entries.size} giao dịch và ${backup.bills.size} hóa đơn.")
-                Text("Khôi phục sẽ thay thế toàn bộ ví, giao dịch, hóa đơn, kế hoạch và ngân sách hiện tại.")
+                Text("Bản sao có ${backup.ledger.wallets.size} ví, ${backup.ledger.entries.size} giao dịch, ${backup.bills.size} hóa đơn và ${backup.receivables.size} khoản chờ thu.")
+                Text("Khôi phục sẽ thay thế toàn bộ ví, giao dịch, hóa đơn, khoản chờ thu, kế hoạch và ngân sách hiện tại.")
                 dataFileState.message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             } },
             confirmButton = { Button(enabled = !dataFileState.busy, onClick = model::confirmRestore) { Text("Thay thế và khôi phục") } },
@@ -642,6 +738,57 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                     model.remove(entry) { ok -> busy = false; notify(ok, "Đã đưa hóa đơn về trạng thái chờ thanh toán") }
                 }) { Text("Hủy thanh toán") } })
         }
+        "receivableEditor" -> if (selectedReceivableId == null || (selectedReceivable != null && selectedReceivable.receivedEntryId == null)) {
+            ReceivableEditor(selectedReceivable, dismiss, delete = { dialog = "receivableDelete" }) { receivable, release ->
+                model.saveReceivable(receivable) { ok -> release(); notify(ok, "Đã lưu khoản chờ thu") }
+            }
+        }
+        "receivableCollect" -> if (selectedReceivable != null && selectedReceivable.receivedEntryId == null && activeWallets.isNotEmpty()) {
+            ReceivableCollectionSheet(
+                selectedReceivable,
+                activeWallets,
+                categoryCatalog,
+                dismiss,
+                defaultWalletId = activeDefaultWalletId
+            ) { walletId, amount, day, timeMinutes, category, keepRemainder, release ->
+                model.markReceivableCollected(selectedReceivable, walletId, amount, day, timeMinutes, category, keepRemainder) { ok ->
+                    release()
+                    notify(ok, "Đã cộng tiền vào ví")
+                }
+            }
+        }
+        "receivableDelete" -> if (selectedReceivable != null) {
+            var busy by remember { mutableStateOf(false) }
+            FinanceSheet(
+                onDismissRequest = { dialog = "receivableEditor" },
+                allowDismiss = !busy,
+                title = { Text("Xóa khoản chờ thu này?") },
+                text = { Text("Khoản chờ thu sẽ bị xóa khỏi danh sách theo dõi.") },
+                dismissButton = { TextButton(enabled = !busy, onClick = { dialog = "receivableEditor" }) { Text("Quay lại") } },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        model.removeReceivable(selectedReceivable) { ok -> busy = false; notify(ok, "Đã xóa khoản chờ thu") }
+                    }) { Text("Xóa khoản chờ thu") }
+                }
+            )
+        }
+        "receivableUndo" -> selectedReceivable?.receivedEntryId?.let(entriesById::get)?.let { entry ->
+            var busy by remember { mutableStateOf(false) }
+            FinanceSheet(
+                onDismissRequest = dismiss,
+                allowDismiss = !busy,
+                title = { Text("Hủy ghi nhận đã thu?") },
+                text = { Text("Khoản thu đã cộng vào ví sẽ được xóa và khoản này sẽ trở lại danh sách chờ thu.") },
+                dismissButton = { TextButton(enabled = !busy, onClick = dismiss) { Text("Quay lại") } },
+                confirmButton = {
+                    TextButton(enabled = !busy, onClick = {
+                        busy = true
+                        model.remove(entry) { ok -> busy = false; notify(ok, "Đã đưa khoản này về trạng thái chờ thu") }
+                    }) { Text("Hủy đã thu") }
+                }
+            )
+        }
         "historyFilter" -> HistoryFilterSheet(historyFilter, ledger.wallets, dismiss, categoryCatalog = categoryCatalog) {
             historyFilter = it
             listState.requestScrollToItem(0)
@@ -706,6 +853,7 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
                             }) else null
                             EntryDialog(availableWallets, entry, ::closeEntry, inputOptions = inputOptions, reading = readingQr || readingReceipt,
                                 billPayment = entry != null && paidBills.any { it.paidEntryId == entry.id },
+                                receivableCollection = entry != null && collectedReceivables.any { it.receivedEntryId == entry.id },
                                 defaultWalletId = activeDefaultWalletId, categoryCatalog = categoryCatalog,
                                 prefill = pendingPrefill,
                                 save = { value, release ->
@@ -726,9 +874,15 @@ private fun FinanceWorkspace(model: FinanceModel, authMessage: String?, toggleLo
         }
         "supportedBanks" -> SupportedBanksSheet(dismiss)
         "delete" -> ledger.entries.find { it.id == selectedId }?.let { entry ->
+            val deleteMessage = when {
+                paidBills.any { it.paidEntryId == entry.id } ->
+                    "Số dư sẽ được cập nhật và hóa đơn liên quan sẽ trở lại trạng thái chờ thanh toán."
+                collectedReceivables.any { it.receivedEntryId == entry.id } ->
+                    "Số dư sẽ được cập nhật và khoản chờ thu liên quan sẽ trở lại trạng thái chờ thu."
+                else -> "Số dư các ví liên quan sẽ được cập nhật."
+            }
             FinanceSheet(onDismissRequest = { dialog = "entry" }, title = { Text("Xóa giao dịch này?") },
-                text = { Text(if (paidBills.any { it.paidEntryId == entry.id }) "Số dư sẽ được cập nhật và hóa đơn liên quan sẽ trở lại trạng thái chờ thanh toán."
-                    else "Số dư các ví liên quan sẽ được cập nhật.") },
+                text = { Text(deleteMessage) },
                 confirmButton = {
                     var busy by remember { mutableStateOf(false) }
                     TextButton(enabled = !busy, onClick = {
@@ -817,14 +971,14 @@ private fun FloatingNavigation(page: Page, hasUpdate: Boolean, navigate: (Page) 
             Row(Modifier.fillMaxWidth().padding(5.dp).selectableGroup(), horizontalArrangement = Arrangement.spacedBy(3.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 tabs.forEach { (screen, label) ->
-                    val selected = page == screen || (page == Page.BILLS && screen == Page.HOME)
+                    val selected = page == screen || ((page == Page.BILLS || page == Page.RECEIVABLES) && screen == Page.HOME)
                     val tone = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant
                     Column(Modifier.weight(1f).heightIn(min = 58.dp).clip(RoundedCornerShape(itemRadius))
                         .background(if (selected) colors.primaryContainer else Color.Transparent)
                         .selectable(selected, role = Role.Tab, onClick = { navigate(screen) }).padding(horizontal = 3.dp, vertical = 7.dp),
                         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)) {
                         when (screen) {
-                            Page.HOME, Page.BILLS -> Icon(Icons.Default.Home, null, Modifier.size(20.dp), tint = tone)
+                            Page.HOME, Page.BILLS, Page.RECEIVABLES -> Icon(Icons.Default.Home, null, Modifier.size(20.dp), tint = tone)
                             Page.HISTORY -> Icon(Icons.AutoMirrored.Filled.List, null, Modifier.size(20.dp), tint = tone)
                             Page.WALLETS -> Icon(painterResource(R.drawable.ic_wallet_outline), null, Modifier.size(20.dp), tint = tone)
                             Page.SETTINGS -> Box(Modifier.size(20.dp), contentAlignment = Alignment.Center) {
@@ -879,7 +1033,8 @@ private fun PrimaryAction(label: String, action: () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today: LocalDate,
-                     hideBalances: Boolean, toggleHide: () -> Unit, edit: () -> Unit) {
+                     hideBalances: Boolean, pendingReceivablesTotal: Long = 0L,
+                     toggleHide: () -> Unit, edit: () -> Unit) {
     val summary = ledger.spendingSummary(plan, today, bills)
     val selectedPayday = plan.payday
     val hero = LocalFinanceHero.current
@@ -947,6 +1102,7 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today
                         HeroMetric("Số dư", displayMoney(ledger.total, hideBalances), faint)
                         HeroMetric("Để dành", displayMoney(plan.reserve, hideBalances), faint)
                         if (summary.heldBills > 0) HeroMetric("Hóa đơn", displayMoney(summary.heldBills, hideBalances), faint)
+                        if (pendingReceivablesTotal > 0L) HeroMetric("Chờ thu", "+" + displayMoney(pendingReceivablesTotal, hideBalances), faint)
                     }
                     Text(when {
                         summary.kind == SpendingKind.SHORTFALL -> "Số tiền cần thêm để đủ các khoản cần giữ."
@@ -955,7 +1111,15 @@ private fun Overview(ledger: Ledger, plan: BalancePlan, bills: List<Bill>, today
                     },
                         style = MaterialTheme.typography.bodyMedium, color = faint)
                 } else {
-                    Text("Số tiền trong tất cả ví", style = MaterialTheme.typography.bodyMedium, color = faint)
+                    Text(
+                        if (pendingReceivablesTotal > 0L) {
+                            "Số tiền trong tất cả ví · Đang chờ thu ${displayMoney(pendingReceivablesTotal, hideBalances)}"
+                        } else {
+                            "Số tiền trong tất cả ví"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = faint
+                    )
                 }
             }
         }
