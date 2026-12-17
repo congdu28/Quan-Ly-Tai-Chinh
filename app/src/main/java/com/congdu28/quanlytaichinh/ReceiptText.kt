@@ -68,6 +68,7 @@ private val ignoredHeaderTerms = listOf(
     "thanh toan thanh cong", "tong cong", "tong thanh toan", "so tien",
     "tam tinh", "vat", "receipt", "invoice"
 )
+private val ignoredHeaderRegex = Regex("\\bhoa\\s+d[o0]{1,2}n\\b")
 
 internal fun reconstructOcrRows(lines: List<PositionedOcrLine>): String {
     val clean = lines.filter { it.text.isNotBlank() }
@@ -227,6 +228,7 @@ internal fun parseReceiptDetailed(text: String, today: LocalDate): ReceiptScanRe
             raw.length in 3..45 &&
                 raw.any(Char::isLetter) &&
                 !ignoredHeaderTerms.any(folded::contains) &&
+                !ignoredHeaderRegex.containsMatchIn(folded) &&
                 !isExcludedLine(folded) &&
                 extractTokenAmount(folded) == null &&
                 parseDateMatchesOnLine(raw, folded).isEmpty() &&

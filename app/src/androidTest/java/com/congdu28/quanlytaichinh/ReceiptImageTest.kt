@@ -35,7 +35,14 @@ class ReceiptImageTest {
 
             val today = LocalDate.of(2026, 3, 30)
             val result = scanReceipt(context, Uri.fromFile(file), today)
-            assertEquals(ReceiptImport.Ready(ReceiptDraft(132_000, today.minusDays(2).toEpochDay(), "")), result)
+            assertEquals(
+                ReceiptImport.Ready(
+                    draft = ReceiptDraft(132_000, today.minusDays(2).toEpochDay(), ""),
+                    timeMinutes = -1,
+                    suggestedType = EntryType.EXPENSE
+                ),
+                result
+            )
         } finally {
             bitmap.recycle()
             file.delete()

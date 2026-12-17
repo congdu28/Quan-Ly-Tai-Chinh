@@ -659,5 +659,17 @@ class FinanceV20FeaturesTest {
         val parsedIncoming = parseReceiptDetailed(incomingShot, today)
         assertEquals(250_000L, parsedIncoming.draft.amount)
         assertEquals(EntryType.INCOME, parsedIncoming.suggestedType)
+
+        // 5. OCR-garbled "Hóa đoơn" header should still be ignored as merchant note
+        val ocrHeaderReceipt = """
+            Hóa đoơn
+            Tạm tính: 120.000 VND
+            Tổng thanh toán: 132.000 VND
+            28/03/2026
+        """.trimIndent()
+        val parsedOcrHeader = parseReceiptDetailed(ocrHeaderReceipt, today)
+        assertEquals(132_000L, parsedOcrHeader.draft.amount)
+        assertEquals("", parsedOcrHeader.draft.note)
+        assertEquals(EntryType.EXPENSE, parsedOcrHeader.suggestedType)
     }
 }
